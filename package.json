@@ -1,0 +1,69 @@
+{
+  "name": "@keeway/js",
+  "version": "0.1.0",
+  "description": "Keeway checkout for the web: the Pay with Keeway button, the checkout pop up and server helpers.",
+  "keywords": [
+    "keeway",
+    "checkout",
+    "payments",
+    "web-component",
+    "usdc",
+    "naira"
+  ],
+  "homepage": "https://keeway.io",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/keewayhq/keeway-js.git"
+  },
+  "license": "MIT",
+  "author": "Keeway Labs Limited",
+  "type": "module",
+  "sideEffects": [
+    "./dist/element.js",
+    "./dist/element.cjs"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "import": "./dist/element.js",
+      "require": "./dist/element.cjs"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js",
+      "require": "./dist/server.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
