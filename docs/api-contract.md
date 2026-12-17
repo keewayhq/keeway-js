@@ -1,6 +1,6 @@
 # Checkout API contract
 
-The SDKs code against this contract. keeway-api does not serve it yet. Build these endpoints and the checkout page to match, or change this file and the SDKs together.
+The SDKs code against this contract. keeway-api serves it (internal/checkout) and also serves the checkout page at pay.keeway.io/c/{id}. Change this file, the API and the SDKs together.
 
 ## Keys
 
@@ -105,5 +105,14 @@ Keeway-Signature: t=1797500000,v1=<hex hmac-sha256 of "t.body">
 - Events: `checkout.session.paid`, `checkout.session.expired`, `checkout.session.cancelled`, `checkout.session.refunded`.
 
 ```json
-{ "id": "evt_...", "type": "checkout.session.paid", "created_at": "...", "data": { "id": "cs_live_...", "status": "paid", "amount": "285000.00", "currency": "NGN", "reference": "IU-10482" } }
+{ "id": "evt_...", "object": "event", "type": "checkout.session.paid", "livemode": true, "created_at": "...", "data": { "id": "cs_live_...", "object": "checkout.session", "status": "paid", "livemode": true, "amount": "285000.00", "currency": "NGN", "reference": "IU-10482", "method": "bank_transfer", "paid_at": "...", "metadata": { "order_id": "IU-10482" } } }
 ```
+
+- Each delivery also carries `Keeway-Event-Id`. Retries back off from 1 minute to 12 hours, 12 attempts over about three days. Answer 2xx to stop them.
+- Secrets look like `whsec_...`. Rolling one keeps the old secret signing for 24 hours.
+- `refunded` is not sent yet.
+
+## Hosting
+
+- `pay.keeway.io` points at keeway-api (it serves `/c/{id}` and `/c/assets/*`).
+- `widget.keeway.io` is a Railway service built from this repo's `Dockerfile` (Caddy serving `dist/widget`). `/v1/keeway.js` is cached for 5 minutes.

@@ -1,0 +1,28 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:{$PORT:8080} {
+	root * /srv
+
+	header {
+		Access-Control-Allow-Origin *
+		Cross-Origin-Resource-Policy cross-origin
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	respond /health 200
+
+	@home path /
+	redir @home https://keeway.io 302
+
+	# v1 is a moving channel: short cache so fixes reach every site within minutes.
+	@v1 path /v1/*
+	header @v1 Cache-Control "public, max-age=300, stale-while-revalidate=86400"
+
+	file_server
+}
