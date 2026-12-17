@@ -1,6 +1,6 @@
 {
   "name": "@keeway/js",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Keeway checkout for the web: the Pay with Keeway button, the checkout pop up and server helpers.",
   "keywords": [
     "keeway",
