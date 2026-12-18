@@ -18,7 +18,8 @@
 	respond /health 200
 
 	@home path /
-	redir @home https://keeway.io 302
+	# KEEWAY_HOME_DOMAIN is a Railway reference to the keeway-landing domain.
+	redir @home https://{$KEEWAY_HOME_DOMAIN:keeway.io} 302
 
 	# v1 is a moving channel: short cache so fixes reach every site within minutes.
 	@v1 path /v1/*
