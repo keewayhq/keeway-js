@@ -19,7 +19,7 @@ export interface ButtonStyleOptions {
   shape?: Shape;
   /** 40 to 55 px. Default 48. */
   height?: number;
-  /** Show the methods line under the button, like "Naira or USDC". Default true. */
+  /** Show the methods line under the button, like "Naira or stablecoins". Default true. */
   tagline?: boolean;
 }
 

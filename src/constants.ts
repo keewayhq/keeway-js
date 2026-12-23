@@ -36,27 +36,35 @@ export const DEFAULTS = {
 };
 
 /** Payment methods a session can offer. Which ones are on is decided by the server. */
-export type PaymentMethod = "bank_transfer" | "usdc_base" | "keeway_balance" | "card";
+export type PaymentMethod = "bank_transfer" | "stablecoin" | "keeway_balance" | "card";
 
 /** Methods live today. Keeway balance is behind a server flag and card is "soon". */
-export const DEFAULT_METHODS: PaymentMethod[] = ["bank_transfer", "usdc_base"];
+export const DEFAULT_METHODS: PaymentMethod[] = ["bank_transfer", "stablecoin"];
 
 const METHOD_LABELS: Record<PaymentMethod, string> = {
   bank_transfer: "Naira",
-  usdc_base: "USDC",
+  stablecoin: "stablecoins",
   keeway_balance: "your Keeway balance",
   card: "card",
 };
 
-/** "Naira or USDC", "Naira, USDC or your Keeway balance". */
+/** "Naira or stablecoins", "Naira, stablecoins or your Keeway balance". */
 export function taglineFor(methods: readonly string[]): string {
   const labels = methods
     .filter((m): m is PaymentMethod => m in METHOD_LABELS)
     .map((m) => METHOD_LABELS[m]);
   if (labels.length === 0) return taglineFor(DEFAULT_METHODS);
-  if (labels.length === 1) return labels[0]!;
-  return `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1]}`;
+  const last = labels.pop()!;
+  const line = labels.length ? `${labels.join(", ")} or ${last}` : last;
+  return line[0]!.toUpperCase() + line.slice(1);
 }
+
+/** How a test checkout can end. */
+export const TEST_RESULTS = ["paid", "underpaid", "overpaid", "expired", "late", "cancelled", "refunded", "error"] as const;
+export type TestResult = (typeof TEST_RESULTS)[number];
+
+/** Why a payment did not count. All of the money goes back to the customer. */
+export type FailedReason = "underpaid" | "overpaid" | "late" | "wrong_coin" | "already_paid";
 
 /** Keeway icon, 43 x 47 viewBox. Never recolour it. */
 export const ICON_VIEWBOX = "0 0 43 47";

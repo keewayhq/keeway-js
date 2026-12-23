@@ -36,9 +36,9 @@ describe("clampHeight", () => {
 
 describe("taglineFor", () => {
   it("builds the line from the methods switched on", () => {
-    expect(taglineFor(["bank_transfer", "usdc_base"])).toBe("Naira or USDC");
-    expect(taglineFor(["bank_transfer", "usdc_base", "keeway_balance"])).toBe("Naira, USDC or your Keeway balance");
-    expect(taglineFor(["usdc_base"])).toBe("USDC");
-    expect(taglineFor(["unknown"])).toBe("Naira or USDC");
+    expect(taglineFor(["bank_transfer", "stablecoin"])).toBe("Naira or stablecoins");
+    expect(taglineFor(["bank_transfer", "stablecoin", "keeway_balance"])).toBe("Naira, stablecoins or your Keeway balance");
+    expect(taglineFor(["stablecoin"])).toBe("Stablecoins");
+    expect(taglineFor(["unknown"])).toBe("Naira or stablecoins");
   });
 });

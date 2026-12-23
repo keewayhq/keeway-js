@@ -1,14 +1,81 @@
-export interface WebhookEvent<T = Record<string, unknown>> {
+import type { Coin, CheckoutStatus, Currency, Metadata, Network, PaymentMethod, Payout, TopUp } from "./types";
+import type { Amount } from "./money";
+
+/** What each checkout event carries. */
+export interface CheckoutEventData {
   id: string;
-  type:
-    | "checkout.session.paid"
-    | "checkout.session.expired"
-    | "checkout.session.cancelled"
-    | "checkout.session.refunded"
-    | (string & {});
+  object: "checkout.session";
+  status: CheckoutStatus;
+  livemode: boolean;
+  amount: Amount;
+  currency: Currency;
+  reference: string;
+  metadata: Metadata;
+  method?: PaymentMethod;
+  coin?: Coin;
+  network?: Network;
+  customer?: { name: string | null; email: string | null };
+  customer_email?: string;
+  receipt_number?: string;
+  paid_at?: string;
+}
+
+/** The wrong amount came, or it came late. All of it goes back by itself. Never ship on this. */
+export interface PaymentFailedData extends CheckoutEventData {
+  reason: "underpaid" | "overpaid" | "late" | "wrong_coin" | "already_paid";
+  amount_received: Amount;
+  currency_received: string;
+  amount_expected?: Amount;
+  refund_id: string;
+  refund_status: string;
+}
+
+export interface RefundedData extends CheckoutEventData {
+  refund_id: string;
+  /** In the currency of the order. */
+  refund_amount: Amount;
+  refund_currency: Currency;
+  /** All refunds of this order so far. */
+  total_refunded: Amount;
+  refund_reason: string;
+  refund_receipt_number: string;
+}
+
+/** Money that came without a call has a `source` and no `pay_to`. */
+export type TopUpEventData = Pick<
+  TopUp,
+  "id" | "object" | "livemode" | "status" | "amount" | "currency" | "receive_amount" | "receive_currency" | "reference" | "metadata" | "finished_at"
+> &
+  Partial<TopUp> & { source?: "bank" | "stablecoin" | "keeway_user" };
+
+interface EventData {
+  "checkout.session.paid": CheckoutEventData;
+  "checkout.session.payment_failed": PaymentFailedData;
+  "checkout.session.expired": CheckoutEventData;
+  "checkout.session.cancelled": CheckoutEventData;
+  "checkout.session.refunded": RefundedData;
+  "payout.processing": Payout;
+  "payout.paid": Payout;
+  "payout.failed": Payout;
+  "topup.completed": TopUpEventData;
+}
+
+export type WebhookEventType = keyof EventData;
+
+export interface WebhookEvent<T = Record<string, unknown>, K extends string = WebhookEventType> {
+  /** The same on every retry. Save it to skip repeats. */
+  id: string;
+  object: "event";
+  type: K;
+  livemode: boolean;
+  /** True when you pressed "Send test event" in the dashboard. */
+  test_event?: true;
   created_at: string;
   data: T;
 }
+
+/** Any event we send. Check `type` and TypeScript knows what `data` holds. */
+export type KeewayEvent = { [K in WebhookEventType]: WebhookEvent<EventData[K], K> }[WebhookEventType];
 
 export class WebhookSignatureError extends Error {
   constructor(message: string) {
@@ -62,12 +129,12 @@ export function parseSignatureHeader(header: string): { timestamp: number; signa
  * Pass the raw request body, exactly as received. Pass every active secret
  * (an array) while you roll a secret, so there is no downtime.
  */
-export async function verifyWebhook<T = Record<string, unknown>>(
+export async function verifyWebhook<E = KeewayEvent>(
   rawBody: string,
   signatureHeader: string | null | undefined,
   secrets: string | readonly string[],
   options: VerifyOptions = {},
-): Promise<WebhookEvent<T>> {
+): Promise<E> {
   if (!signatureHeader) throw new WebhookSignatureError("Keeway: missing Keeway-Signature header");
   const list = (typeof secrets === "string" ? [secrets] : [...secrets]).filter(Boolean);
   if (list.length === 0) throw new WebhookSignatureError("Keeway: no webhook secret configured");
@@ -83,7 +150,7 @@ export async function verifyWebhook<T = Record<string, unknown>>(
   for (const secret of list) {
     const expected = await hmacHex(secret, payload);
     if (signatures.some((s) => safeEqual(s, expected))) {
-      return JSON.parse(rawBody) as WebhookEvent<T>;
+      return JSON.parse(rawBody) as E;
     }
   }
   throw new WebhookSignatureError("Keeway: webhook signature does not match");
