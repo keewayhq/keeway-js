@@ -1,17 +1,18 @@
 import { track } from "./analytics";
-import { ICON_PATH, ICON_VIEWBOX, taglineFor } from "./constants";
-import { KeewayError, isSessionId, openCheckout, type CheckoutHandle, type CheckoutResult } from "./checkout";
+import { ICON_PATH, ICON_VIEWBOX, taglineFor, type TestResult } from "./constants";
+import { KeewayError, isSessionId, openCheckout, type CheckoutHandle, type CheckoutResult, type PaymentFailedInfo } from "./checkout";
 import { ariaLabel, resolveStyle, toBool, type ResolvedStyle } from "./options";
 import { defaultMethods, fetchSessionSummary } from "./session";
 import { buttonCss } from "./styles";
 
 export const TAG_NAME = "keeway-button";
 
-const OBSERVED = ["session", "prefix", "theme", "shape", "height", "tagline", "disabled", "mode"] as const;
+const OBSERVED = ["session", "prefix", "theme", "shape", "height", "tagline", "disabled", "mode", "test-result"] as const;
 
 /** Events the element fires. In React 19 listen with onkeeway-success etc. */
 export interface KeewayButtonEventMap {
   "keeway-success": CustomEvent<CheckoutResult>;
+  "keeway-payment-failed": CustomEvent<PaymentFailedInfo>;
   "keeway-cancel": CustomEvent<{ sessionId: string }>;
   "keeway-expired": CustomEvent<{ sessionId: string }>;
   "keeway-error": CustomEvent<{ code: string; message: string }>;
@@ -157,6 +158,7 @@ export class KeewayButtonElement extends Base {
     try {
       this.#handle = openCheckout(id, {
         mode: this.getAttribute("mode") === "redirect" ? "redirect" : "popup",
+        testResult: (this.getAttribute("test-result") ?? undefined) as TestResult | undefined,
         onReady: () => {
           clearTimeout(stopBusy);
           this.#setBusy(false);
@@ -165,6 +167,7 @@ export class KeewayButtonElement extends Base {
           done();
           this.#emit("keeway-success", result);
         },
+        onPaymentFailed: (info) => this.#emit("keeway-payment-failed", info),
         onCancel: (info) => {
           done();
           this.#emit("keeway-cancel", info);

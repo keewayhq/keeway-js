@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { configure } from "../src/config";
 import { openCheckout, parseCheckoutMessage } from "../src/checkout";
 
 const SID = "cs_test_abc12345";
@@ -15,6 +16,8 @@ function post(data: unknown, origin = "https://pay.keeway.io", source?: Window |
 afterEach(() => {
   document.body.innerHTML = "";
   document.documentElement.style.overflow = "";
+  configure({ publishableKey: "" });
+  vi.unstubAllGlobals();
 });
 
 describe("parseCheckoutMessage", () => {
@@ -79,5 +82,50 @@ describe("openCheckout", () => {
     openCheckout(SID, { onError });
     post({ keeway: 1, type: "error", sessionId: SID, code: "rate_unavailable", message: "Try again" });
     expect(onError.mock.calls[0]![0]).toMatchObject({ code: "rate_unavailable", message: "Try again" });
+  });
+
+  it("tells you about a failed payment and stays open for the next try", () => {
+    const onPaymentFailed = vi.fn();
+    const onSuccess = vi.fn();
+    openCheckout(SID, { onPaymentFailed, onSuccess });
+    post({ keeway: 1, type: "payment_failed", sessionId: SID, reason: "underpaid" });
+    expect(onPaymentFailed).toHaveBeenCalledWith({ sessionId: SID, reason: "underpaid" });
+    expect(document.querySelector("[data-keeway-checkout]")).not.toBeNull();
+    post({ keeway: 1, type: "paid", sessionId: SID });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes the test result to the page, and only a known one", () => {
+    openCheckout(SID, { testResult: "late" });
+    expect(new URL(frame().src).searchParams.get("test_result")).toBe("late");
+    openCheckout(SID, { testResult: "free" as never });
+    expect(new URL(frame().src).searchParams.has("test_result")).toBe(false);
+  });
+
+  it("closes when the publishable key does not fit the checkout", async () => {
+    const answer = { error: { code: "key_not_allowed", message: "This publishable key does not match the checkout" } };
+    const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify(answer), { status: 403 }));
+    vi.stubGlobal("fetch", fetch);
+    configure({ publishableKey: "pk_test_abc" });
+    const onError = vi.fn();
+    openCheckout(SID, { onError });
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(onError.mock.calls[0]![0]).toMatchObject({ code: "key_not_allowed" });
+    expect(fetch.mock.calls[0]![0]).toContain(`/v1/checkout/sessions/${SID}/public?key=pk_test_abc`);
+    expect(document.querySelector("[data-keeway-checkout]")).toBeNull();
+  });
+
+  it("stays open when the status can't be read", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    configure({ publishableKey: "pk_test_abc" });
+    const onError = vi.fn();
+    openCheckout(SID, { onError });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onError).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-keeway-checkout]")).not.toBeNull();
+  });
+
+  it("refuses a secret key in the browser", () => {
+    expect(() => configure({ publishableKey: "sk_live_abc" })).toThrow(/publishableKey/);
   });
 });

@@ -6,7 +6,9 @@ export {
   type CheckoutHandle,
   type CheckoutResult,
   type OpenCheckoutOptions,
+  type PaymentFailedInfo,
 } from "./checkout";
+export { getCheckoutStatus, type CheckoutStatusResult } from "./session";
 export { configure, type KeewayConfig } from "./config";
 export {
   VERSION,
@@ -14,11 +16,14 @@ export {
   THEMES,
   SHAPES,
   DEFAULTS,
+  TEST_RESULTS,
   taglineFor,
   type Prefix,
   type Theme,
   type Shape,
   type PaymentMethod,
+  type TestResult,
+  type FailedReason,
 } from "./constants";
 export { defineKeewayButton, KeewayButtonElement, type KeewayButtonEventMap } from "./element";
 export type { ButtonStyleOptions } from "./options";

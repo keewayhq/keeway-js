@@ -12,6 +12,7 @@ export type SdkEvent =
   | "keeway_sdk_checkout_succeeded"
   | "keeway_sdk_checkout_cancelled"
   | "keeway_sdk_checkout_expired"
+  | "keeway_sdk_checkout_payment_failed"
   | "keeway_sdk_checkout_failed";
 
 let pageId: string | undefined;

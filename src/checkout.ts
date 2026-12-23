@@ -1,6 +1,10 @@
 import { track } from "./analytics";
 import { checkoutOrigin, getConfig } from "./config";
-import { VERSION } from "./constants";
+import { TEST_RESULTS, VERSION, type FailedReason, type TestResult } from "./constants";
+import { KeewayError } from "./error";
+import { getCheckoutStatus } from "./session";
+
+export { KeewayError } from "./error";
 
 export interface CheckoutResult {
   sessionId: string;
@@ -8,9 +12,19 @@ export interface CheckoutResult {
   status: "paid";
 }
 
+export interface PaymentFailedInfo {
+  sessionId: string;
+  reason: FailedReason;
+}
+
 export interface CheckoutCallbacks {
   /** The customer paid. Confirm with your server (retrieve the session or wait for the webhook) before you ship. */
   onSuccess?: (result: CheckoutResult) => void;
+  /**
+   * The wrong amount came, or it came late. It never counts as paid and all of it goes back by itself.
+   * The checkout stays open, so the customer can pay again.
+   */
+  onPaymentFailed?: (info: PaymentFailedInfo) => void;
   /** The customer closed the checkout. */
   onCancel?: (info: { sessionId: string }) => void;
   /** The session ran out of time. Create a new one to try again. */
@@ -23,31 +37,24 @@ export interface CheckoutCallbacks {
 export interface OpenCheckoutOptions extends CheckoutCallbacks {
   /** "popup" (default) shows the checkout over your page. "redirect" sends the customer to pay.keeway.io. */
   mode?: "popup" | "redirect";
+  /** Test checkouts only: how it ends when you press pay. A live checkout ignores it. */
+  testResult?: TestResult;
 }
 
 export interface CheckoutHandle {
   close(): void;
 }
 
-export class KeewayError extends Error {
-  constructor(
-    public readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = "KeewayError";
-  }
-}
-
 /** Messages the checkout page sends with postMessage. */
 export type CheckoutMessage =
   | { keeway: 1; type: "ready"; sessionId: string }
   | { keeway: 1; type: "paid"; sessionId: string }
+  | { keeway: 1; type: "payment_failed"; sessionId: string; reason: FailedReason }
   | { keeway: 1; type: "closed"; sessionId: string }
   | { keeway: 1; type: "expired"; sessionId: string }
   | { keeway: 1; type: "error"; sessionId: string; code?: string; message?: string };
 
-const TYPES = new Set(["ready", "paid", "closed", "expired", "error"]);
+const TYPES = new Set(["ready", "paid", "payment_failed", "closed", "expired", "error"]);
 
 export function parseCheckoutMessage(data: unknown, sessionId: string): CheckoutMessage | null {
   let value = data;
@@ -71,13 +78,14 @@ export function isSessionId(value: unknown): value is string {
   return typeof value === "string" && SESSION_ID.test(value);
 }
 
-export function checkoutUrl(sessionId: string, embed: "web" | "redirect"): string {
+export function checkoutUrl(sessionId: string, embed: "web" | "redirect", testResult?: TestResult): string {
   const { checkoutUrl: base } = getConfig();
   const url = new URL(`${base}/c/${encodeURIComponent(sessionId)}`);
   if (embed === "web") {
     url.searchParams.set("embed", "web");
     url.searchParams.set("origin", window.location.origin);
   }
+  if (testResult && TEST_RESULTS.includes(testResult)) url.searchParams.set("test_result", testResult);
   url.searchParams.set("v", VERSION);
   return url.toString();
 }
@@ -98,7 +106,7 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
   track("keeway_sdk_checkout_opened", { session_id: sessionId, mode: options.mode ?? "popup" });
 
   if (options.mode === "redirect") {
-    window.location.assign(checkoutUrl(sessionId, "redirect"));
+    window.location.assign(checkoutUrl(sessionId, "redirect", options.testResult));
     return { close() {} };
   }
 
@@ -114,7 +122,7 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
   shadow.innerHTML = `<style>${OVERLAY_CSS}</style><div class="backdrop" part="backdrop"><div class="frame"></div></div>`;
 
   const iframe = document.createElement("iframe");
-  iframe.src = checkoutUrl(sessionId, "web");
+  iframe.src = checkoutUrl(sessionId, "web", options.testResult);
   iframe.title = "Keeway checkout";
   iframe.allow = "clipboard-write";
   iframe.setAttribute("referrerpolicy", "strict-origin");
@@ -145,6 +153,13 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
     options.onCancel?.({ sessionId });
   };
 
+  const fail = (error: KeewayError) => {
+    if (done) return;
+    finish();
+    track("keeway_sdk_checkout_failed", { session_id: sessionId, code: error.code });
+    options.onError?.(error);
+  };
+
   const onMessage = (event: MessageEvent) => {
     if (event.origin !== origin || event.source !== iframe.contentWindow) return;
     const msg = parseCheckoutMessage(event.data, sessionId);
@@ -158,6 +173,10 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
         track("keeway_sdk_checkout_succeeded", { session_id: sessionId });
         options.onSuccess?.({ sessionId, status: "paid" });
         break;
+      case "payment_failed":
+        track("keeway_sdk_checkout_payment_failed", { session_id: sessionId, reason: msg.reason });
+        options.onPaymentFailed?.({ sessionId, reason: msg.reason });
+        break;
       case "closed":
         cancel();
         break;
@@ -167,9 +186,7 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
         options.onExpired?.({ sessionId });
         break;
       case "error":
-        finish();
-        track("keeway_sdk_checkout_failed", { session_id: sessionId, code: msg.code ?? "unknown" });
-        options.onError?.(new KeewayError(msg.code ?? "checkout_error", msg.message ?? "Keeway: checkout failed"));
+        fail(new KeewayError(msg.code ?? "checkout_error", msg.message ?? "Keeway: checkout failed"));
         break;
     }
   };
@@ -183,6 +200,13 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
 
   const handle: CheckoutHandle = { close: cancel };
   open = handle;
+
+  // A key from another business or mode, or a website that is not on its list.
+  if (getConfig().publishableKey) {
+    getCheckoutStatus(sessionId).catch((e: unknown) => {
+      if (e instanceof KeewayError && e.code === "key_not_allowed") fail(e);
+    });
+  }
   return handle;
 }
 

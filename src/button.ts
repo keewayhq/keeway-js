@@ -1,5 +1,6 @@
 import { KeewayError, type CheckoutCallbacks } from "./checkout";
 import { KeewayButtonElement, defineKeewayButton, TAG_NAME } from "./element";
+import type { TestResult } from "./constants";
 import type { ButtonStyleOptions } from "./options";
 
 export interface ButtonOptions extends ButtonStyleOptions, Omit<CheckoutCallbacks, "onReady"> {
@@ -9,6 +10,8 @@ export interface ButtonOptions extends ButtonStyleOptions, Omit<CheckoutCallback
   createSession?: () => Promise<string> | string;
   /** "popup" (default) or "redirect". */
   mode?: "popup" | "redirect";
+  /** Test checkouts only: how it ends when you press pay. */
+  testResult?: TestResult;
   /** Force the disabled state. */
   disabled?: boolean;
 }
@@ -19,7 +22,7 @@ export interface ButtonHandle {
   destroy(): void;
 }
 
-const ATTRS = ["session", "prefix", "theme", "shape", "height", "tagline", "mode"] as const;
+const ATTRS = ["session", "prefix", "theme", "shape", "height", "tagline", "mode", "testResult"] as const;
 
 /** Draws the Pay with Keeway button inside `target` (an element or a CSS selector). */
 export function button(target: string | Element, options: ButtonOptions = {}): ButtonHandle {
@@ -36,6 +39,7 @@ export function button(target: string | Element, options: ButtonOptions = {}): B
     listeners.push([type, fn]);
   };
   on("keeway-success", (e) => current.onSuccess?.((e as CustomEvent).detail));
+  on("keeway-payment-failed", (e) => current.onPaymentFailed?.((e as CustomEvent).detail));
   on("keeway-cancel", (e) => current.onCancel?.((e as CustomEvent).detail));
   on("keeway-expired", (e) => current.onExpired?.((e as CustomEvent).detail));
   on("keeway-error", (e) => {
@@ -47,8 +51,9 @@ export function button(target: string | Element, options: ButtonOptions = {}): B
     current = { ...current, ...next };
     for (const key of ATTRS) {
       const v = current[key];
-      if (v === undefined || v === null) el.removeAttribute(key);
-      else el.setAttribute(key, String(v));
+      const attr = key === "testResult" ? "test-result" : key;
+      if (v === undefined || v === null) el.removeAttribute(attr);
+      else el.setAttribute(attr, String(v));
     }
     if (current.disabled) el.setAttribute("disabled", "");
     else el.removeAttribute("disabled");

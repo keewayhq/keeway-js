@@ -3,11 +3,12 @@ import { KeewayError, openCheckout } from "./checkout";
 import { configure } from "./config";
 import { VERSION } from "./constants";
 import { defineKeewayButton } from "./element";
+import { getCheckoutStatus } from "./session";
 
 configure({ sdk: "widget" });
 defineKeewayButton();
 
-const Keeway = { button, openCheckout, configure, KeewayError, version: VERSION };
+const Keeway = { button, openCheckout, getCheckoutStatus, configure, KeewayError, version: VERSION };
 
 declare global {
   interface Window {
