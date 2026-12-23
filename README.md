@@ -1,12 +1,12 @@
 # @keeway/js
 
-Take payments with Keeway on any website. Your customer pays by bank transfer (naira) or USDC on Base. You get paid in your Keeway business account.
+Take payments with Keeway on any website. Your customer pays by bank transfer (naira) or in stablecoins: USDC or USDT on Base, BNB Smart Chain, Ethereum, Polygon or Arbitrum. You get paid in your Keeway business account.
 
 This package has three parts:
 
 - **The button.** `<keeway-button>` draws the "Pay with Keeway" button. It works in plain HTML, React, Angular and Vue.
 - **The checkout.** `openCheckout()` opens the Keeway checkout over your page.
-- **Server helpers.** `@keeway/js/server` creates checkout sessions and checks webhooks.
+- **The server kit.** `@keeway/js/server` creates checkouts, refunds, pay outs and top ups, and checks webhooks.
 
 No build step? Use the script tag from `widget.keeway.io` instead (see below).
 
@@ -18,6 +18,8 @@ No build step? Use the script tag from `widget.keeway.io` instead (see below).
 4. Keeway sends a signed webhook to your server. Give value only after you check it.
 
 The browser never sees your secret key and never decides if a payment went through.
+
+A payment must match the order to the cent. Too little, too much or too late fails, and all of the money goes back by itself. The customer can pay again while the checkout is open.
 
 ## Install
 
@@ -36,6 +38,7 @@ const session = await keeway.checkout.sessions.create({
   amount: "285000.00", // a string, never a number
   currency: "NGN",
   reference: "IU-10482", // your order id
+  customer: { email: "ada@customer.example" }, // optional, gets the receipt
 });
 
 // send session.id to the page
@@ -98,6 +101,7 @@ button("#pay-with-keeway", {
   shape: "pill",
   createSession: () => fetch("/api/keeway/session", { method: "POST" }).then((r) => r.json()).then((r) => r.id),
   onSuccess: ({ sessionId }) => confirmOnServer(sessionId),
+  onPaymentFailed: ({ reason }) => showRetry(reason),
   onCancel: () => {},
   onExpired: () => {},
   onError: (err) => console.error(err.code, err.message),
@@ -120,18 +124,21 @@ The same names work in `@keeway/js`, `@keeway/react-native` and the script tag.
 
 - The button always ends with the Keeway icon and "Keeway". The prefix is a fixed list, not free text.
 - The width fills its container, with a minimum of 160 px.
-- The tagline under the button lists the methods switched on for the session, like "Naira or USDC".
+- The tagline under the button lists the methods switched on for the session, like "Naira or stablecoins".
 - The button is disabled until it has a `session` or a `createSession` function.
 - Use black on light pages, white on dark pages, and outline when black is too heavy.
 
 ### Events
 
-| Event             | `detail`                         |
-| ----------------- | -------------------------------- |
-| `keeway-success`  | `{ sessionId, status: "paid" }`  |
-| `keeway-cancel`   | `{ sessionId }`                  |
-| `keeway-expired`  | `{ sessionId }`                  |
-| `keeway-error`    | `{ code, message }`              |
+| Event                   | `detail`                        |
+| ----------------------- | ------------------------------- |
+| `keeway-success`        | `{ sessionId, status: "paid" }` |
+| `keeway-payment-failed` | `{ sessionId, reason }`         |
+| `keeway-cancel`         | `{ sessionId }`                 |
+| `keeway-expired`        | `{ sessionId }`                 |
+| `keeway-error`          | `{ code, message }`             |
+
+`reason` is `underpaid`, `overpaid`, `late`, `wrong_coin` or `already_paid`. The checkout stays open after a failed payment, so the customer can read what happened and pay again.
 
 `keeway-success` means the checkout page saw the payment. Always confirm on your server before you ship.
 
@@ -142,11 +149,24 @@ import { openCheckout } from "@keeway/js";
 
 openCheckout(sessionId, {
   onSuccess: ({ sessionId }) => {},
+  onPaymentFailed: ({ reason }) => {},
   onCancel: () => {},
 });
 ```
 
 Pass `mode: "redirect"` to send the customer to `pay.keeway.io` instead of a pop up.
+
+On a thank you page, `getCheckoutStatus(sessionId)` tells you if it is paid. It needs no secret key.
+
+### Publishable key
+
+A publishable key (`pk_live_...` or `pk_test_...`) is safe in your website. It is optional. With one set, a checkout from another business, the wrong mode or a website that is not on your list gets the error `key_not_allowed`.
+
+```ts
+import { configure } from "@keeway/js";
+
+configure({ publishableKey: "pk_live_..." });
+```
 
 ## 3. Check the webhook
 
@@ -159,14 +179,92 @@ app.post("/webhooks/keeway", express.raw({ type: "application/json" }), async (r
     req.header("Keeway-Signature"),
     [process.env.KEEWAY_WEBHOOK_SECRET!, process.env.KEEWAY_WEBHOOK_SECRET_OLD ?? ""],
   );
+  await saveOnce(event.id, event); // skip repeats
   if (event.type === "checkout.session.paid") {
-    // mark the order paid
+    // mark event.data.reference paid
   }
   res.sendStatus(200);
 });
 ```
 
-Pass the raw body, exactly as received. While you roll a webhook secret, pass both the new and the old one, so nothing fails during the switch.
+Pass the raw body, exactly as received. While you roll a webhook secret, pass both the new and the old one, so nothing fails during the switch. TypeScript knows what `event.data` holds from `event.type`.
+
+| Event                             | When                                      |
+| --------------------------------- | ----------------------------------------- |
+| `checkout.session.paid`           | The order is paid                         |
+| `checkout.session.payment_failed` | The wrong amount came, or it came late    |
+| `checkout.session.expired`        | Time ran out                              |
+| `checkout.session.cancelled`      | The customer left                         |
+| `checkout.session.refunded`       | Your refund arrived                       |
+| `payout.processing`               | A pay out has started                     |
+| `payout.paid`                     | The money arrived                         |
+| `payout.failed`                   | It failed and the money came back         |
+| `topup.completed`                 | Money reached your balance                |
+
+Only ship on `checkout.session.paid`.
+
+## Refunds
+
+Refunds are free. Leave out the amount to send back all that is left.
+
+```ts
+await keeway.checkout.refunds.create(session.id, {
+  amount: "50000.00",
+  reason: "out_of_stock",
+}, { idempotencyKey: "refund-IU-10482" });
+```
+
+## Pay outs
+
+Turn on pay outs for the secret key in the dashboard, add your server's IP address and set the limits.
+
+```ts
+const payout = await keeway.payouts.create({
+  amount: "120.00",
+  currency: "USD",
+  destination: { type: "bank", country: "NG", bank: "GTBank", account_number: "0123454821" },
+  reference: "January stock",
+}, { idempotencyKey: "payout-0117" });
+```
+
+- `destination.type` is `bank`, `mobile_money`, `wallet` or `user` (another Keeway user, free).
+- `keeway.banks.list({ country: "NG" })` lists the banks.
+- The answer is `processing`, or `needs_approval` when your rules ask for a person.
+- Pay outs and top ups always need an `idempotencyKey`. Send the same key again after a dropped connection and the money moves once.
+
+## Top ups
+
+```ts
+const topUp = await keeway.topups.create({
+  amount: "150000.00",
+  currency: "NGN",
+}, { idempotencyKey: "topup-0042" });
+
+// show topUp.rate and topUp.pay_to
+```
+
+## Reading
+
+```ts
+await keeway.balance.retrieve();
+await keeway.transactions.list({ from: "2027-01-11", to: "2027-01-31", limit: 50 });
+await keeway.payouts.list({ status: "failed" });
+await keeway.webhooks.list();
+```
+
+Pay outs and top ups page with `after` (the last id you have). Transactions page with `cursor` (the `next_cursor` you got).
+
+## Errors
+
+```ts
+import { KeewayApiError } from "@keeway/js/server";
+
+try {
+  await keeway.payouts.create(params, { idempotencyKey });
+} catch (err) {
+  if (err instanceof KeewayApiError) console.error(err.status, err.code, err.message, err.requestId);
+}
+```
 
 ## Script tag
 
@@ -184,11 +282,39 @@ For sites with no build step:
 </script>
 ```
 
-It also sets `window.Keeway` with `button`, `openCheckout` and `configure`.
+It also sets `window.Keeway` with `button`, `openCheckout`, `getCheckoutStatus` and `configure`.
 
 ## Testing
 
-Use a `sk_test_` key. Test sessions start with `cs_test_` and never move real money.
+Use a `sk_test_` key. Test sessions start with `cs_test_`. Nothing in test mode touches a bank or a wallet.
+
+A test checkout asks how it should end. Pick the answer for it with `testResult`:
+
+```ts
+openCheckout(sessionId, { testResult: "underpaid", onPaymentFailed: ({ reason }) => {} });
+```
+
+```html
+<keeway-button session="cs_test_..." test-result="late"></keeway-button>
+```
+
+`testResult` is `paid`, `underpaid`, `overpaid`, `expired`, `late`, `cancelled`, `refunded` or `error`. A live checkout ignores it.
+
+In your server tests, finish things from code. Your webhook gets the same events as in live mode.
+
+```ts
+await keeway.test.checkout.finish(session.id, { result: "paid" });
+await keeway.test.payouts.finish(payout.id, { result: "failed", reason: "bank_offline" });
+await keeway.test.topups.finish(topUp.id, { result: "completed" });
+```
+
+| What     | How it can end                                                                  |
+| -------- | ------------------------------------------------------------------------------- |
+| Checkout | `paid`, `underpaid`, `overpaid`, `late`, `expired`, `cancelled`, `refunded`     |
+| Pay out  | `paid`, `failed` (`bank_offline`, `account_closed`, `declined`), `processing`, `needs_approval` |
+| Top up   | `completed`, `expired`                                                          |
+
+A live key gets the error `test_only`.
 
 To point the SDK at another environment:
 
@@ -200,7 +326,7 @@ configure({ checkoutUrl: "https://pay.staging.keeway.io", apiUrl: "https://api.s
 
 ## Analytics
 
-The button sends anonymous usage events (rendered, clicked, opened, paid, cancelled). They hold no personal data: no names, emails or amounts. Turn them off with `configure({ analytics: false })`.
+The button sends anonymous usage events (rendered, clicked, opened, paid, payment failed, cancelled). They hold no personal data: no names, emails or amounts. Turn them off with `configure({ analytics: false })`.
 
 ---
 
