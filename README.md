@@ -1,6 +1,6 @@
 # @keeway/js
 
-Take payments with Keeway on any website. Your customer pays by bank transfer (naira) or in stablecoins: USDC or USDT on Base, BNB Smart Chain, Ethereum, Polygon or Arbitrum. You get paid in your Keeway business account.
+Take payments with Keeway on any website. Your customer pays in stablecoins: USDC or USDT on Base, BNB Smart Chain, Ethereum, Polygon or Arbitrum. You get paid in your Keeway business account.
 
 This package has three parts:
 
@@ -124,7 +124,7 @@ The same names work in `@keeway/js`, `@keeway/react-native` and the script tag.
 
 - The button always ends with the Keeway icon and "Keeway". The prefix is a fixed list, not free text.
 - The width fills its container, with a minimum of 160 px.
-- The tagline under the button lists the methods switched on for the session, like "Naira or stablecoins".
+- The tagline under the button lists the methods switched on for the session, like "Stablecoins".
 - The button is disabled until it has a `session` or a `createSession` function.
 - Use black on light pages, white on dark pages, and outline when black is too heavy.
 

@@ -39,6 +39,6 @@ describe("taglineFor", () => {
     expect(taglineFor(["bank_transfer", "stablecoin"])).toBe("Naira or stablecoins");
     expect(taglineFor(["bank_transfer", "stablecoin", "keeway_balance"])).toBe("Naira, stablecoins or your Keeway balance");
     expect(taglineFor(["stablecoin"])).toBe("Stablecoins");
-    expect(taglineFor(["unknown"])).toBe("Naira or stablecoins");
+    expect(taglineFor(["unknown"])).toBe("Stablecoins");
   });
 });

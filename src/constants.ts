@@ -38,8 +38,8 @@ export const DEFAULTS = {
 /** Payment methods a session can offer. Which ones are on is decided by the server. */
 export type PaymentMethod = "bank_transfer" | "stablecoin" | "keeway_balance" | "card";
 
-/** Methods live today. Keeway balance is behind a server flag and card is "soon". */
-export const DEFAULT_METHODS: PaymentMethod[] = ["bank_transfer", "stablecoin"];
+/** What we say until the server answers: the one method that is on for everyone. */
+export const DEFAULT_METHODS: PaymentMethod[] = ["stablecoin"];
 
 const METHOD_LABELS: Record<PaymentMethod, string> = {
   bank_transfer: "Naira",

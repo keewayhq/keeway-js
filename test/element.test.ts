@@ -41,7 +41,7 @@ describe("<keeway-button>", () => {
   it("shows the tagline by default and hides it with tagline=false", () => {
     document.body.innerHTML = `<keeway-button session="${SID}"></keeway-button><keeway-button session="${SID}" tagline="false"></keeway-button>`;
     const [a, b] = Array.from(document.querySelectorAll("keeway-button"));
-    expect(a!.shadowRoot!.querySelector(".tagline")!.textContent).toBe("Naira or stablecoins");
+    expect(a!.shadowRoot!.querySelector(".tagline")!.textContent).toBe("Stablecoins");
     expect(b!.shadowRoot!.querySelector(".tagline")).toBeNull();
   });
 
