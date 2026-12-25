@@ -199,6 +199,8 @@ The [samples](https://github.com/keewayhq/example-integrations) do this in Go, P
 
 Answer 2xx within 10 seconds, then do the slow work. If you don't, we try again for 3 days, a little later each time. Each try has a fresh `t` and signature. The same event can come twice, and events can come out of order.
 
+If you use a firewall, let in `208.77.246.240`, `208.77.246.241` and `208.77.246.242`. Webhooks come from these addresses. Others can use them too, so always check the signature.
+
 | Event                             | When                                      |
 | --------------------------------- | ----------------------------------------- |
 | `checkout.session.paid`           | The order is paid                         |
