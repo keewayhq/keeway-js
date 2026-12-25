@@ -61,32 +61,14 @@ import "@keeway/js/element"; // registers <keeway-button>
 ### React
 
 ```tsx
-import "@keeway/js/element";
+import { KeewayButton } from "@keeway/js/react";
 
 export function PayButton({ sessionId }: { sessionId: string }) {
-  return (
-    <keeway-button
-      session={sessionId}
-      theme="black"
-      onkeeway-success={() => confirmOnServer(sessionId)}
-    />
-  );
+  return <KeewayButton session={sessionId} theme="black" onSuccess={() => confirmOnServer(sessionId)} />;
 }
 ```
 
-For TypeScript, add the tag to JSX once:
-
-```ts
-import type { KeewayButtonElement } from "@keeway/js";
-
-declare module "react" {
-  namespace JSX {
-    interface IntrinsicElements {
-      "keeway-button": React.DetailedHTMLProps<React.HTMLAttributes<KeewayButtonElement>, KeewayButtonElement> & Record<string, unknown>;
-    }
-  }
-}
-```
+It takes the options and callbacks from this page, also `createSession`, and works on server-rendered pages like Next.js. Don't write the `<keeway-button>` tag yourself on those pages: React skips functions and events on tags that came from the server, so the button can stay disabled and you can miss the success event.
 
 ### Create the session on click
 
@@ -124,7 +106,7 @@ The same names work in `@keeway/js`, `@keeway/react-native` and the script tag.
 
 - The button always ends with the Keeway icon and "Keeway". The prefix is a fixed list, not free text.
 - The width fills its container, with a minimum of 160 px.
-- The tagline under the button lists the methods switched on for the session, like "Stablecoins".
+- The tagline under the button lists the methods switched on for the session, like "Stablecoins". Under the white button it takes the text color of your page.
 - The button is disabled until it has a `session` or a `createSession` function.
 - Use black on light pages, white on dark pages, and outline when black is too heavy.
 

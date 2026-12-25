@@ -10,7 +10,7 @@ const define = {
 
 export default defineConfig([
   {
-    entry: { index: "src/index.ts", element: "src/element-entry.ts", server: "src/server/index.ts" },
+    entry: { index: "src/index.ts", element: "src/element-entry.ts", react: "src/react.ts", server: "src/server/index.ts" },
     format: ["esm", "cjs"],
     dts: true,
     sourcemap: true,
