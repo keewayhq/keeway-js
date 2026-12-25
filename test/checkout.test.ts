@@ -89,6 +89,21 @@ describe("openCheckout", () => {
     expect(document.documentElement.style.overflow).toBe("");
   });
 
+  it("has its own close button until the page has loaded", async () => {
+    const onClose = vi.fn();
+    const button = () => document.querySelector("[data-keeway-checkout]")!.shadowRoot!.querySelector<HTMLButtonElement>("button");
+    openCheckout(SECRET, { onClose });
+    expect(button()!.getAttribute("aria-label")).toBe("Close");
+    button()!.click();
+    await Promise.resolve();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("[data-keeway-checkout]")).toBeNull();
+
+    openCheckout(SECRET);
+    post({ keeway: 1, type: "ready", sessionId: SID });
+    expect(button()).toBeNull();
+  });
+
   it("reports errors", () => {
     const onError = vi.fn();
     openCheckout(SECRET, { onError });

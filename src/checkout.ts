@@ -121,7 +121,7 @@ export function openCheckout(clientSecret: string, options: OpenCheckoutOptions 
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-label", "Keeway checkout");
   const shadow = overlay.attachShadow({ mode: "closed" });
-  shadow.innerHTML = `<style>${OVERLAY_CSS}</style><div class="backdrop" part="backdrop"><div class="frame"></div></div>`;
+  shadow.innerHTML = `<style>${OVERLAY_CSS}</style><div class="backdrop" part="backdrop"><div class="frame"><button class="close" type="button" aria-label="Close">${CLOSE_ICON}</button></div></div>`;
 
   const iframe = document.createElement("iframe");
   iframe.src = checkoutUrl(clientSecret, "web", options.testResult);
@@ -129,7 +129,13 @@ export function openCheckout(clientSecret: string, options: OpenCheckoutOptions 
   iframe.allow = "clipboard-write";
   iframe.setAttribute("referrerpolicy", "strict-origin");
   const frame = shadow.querySelector<HTMLElement>(".frame")!;
-  frame.appendChild(iframe);
+  frame.prepend(iframe);
+  // The page has its own close button. This one is for when the page can't load.
+  const closeButton = shadow.querySelector<HTMLButtonElement>(".close")!;
+  closeButton.addEventListener("click", () => {
+    track("keeway_sdk_checkout_closed_early", { session_id: sessionId });
+    finish();
+  });
 
   const previousOverflow = document.documentElement.style.overflow;
   const previousFocus = document.activeElement as HTMLElement | null;
@@ -174,6 +180,7 @@ export function openCheckout(clientSecret: string, options: OpenCheckoutOptions 
     switch (msg.type) {
       case "ready":
         ready = true;
+        closeButton.remove();
         options.onReady?.();
         break;
       case "size":
@@ -212,6 +219,8 @@ export function openCheckout(clientSecret: string, options: OpenCheckoutOptions 
   return handle;
 }
 
+const CLOSE_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>`;
+
 const OVERLAY_CSS = `
 :host { all: initial; }
 .backdrop {
@@ -220,14 +229,21 @@ const OVERLAY_CSS = `
   display: flex; align-items: center; justify-content: center;
 }
 .frame {
+  position: relative;
   width: 440px; max-width: calc(100vw - 32px);
   height: var(--height, 440px); max-height: calc(100vh - 32px);
   transition: height 0.2s ease-out;
   border-radius: 16px; overflow: hidden; background: #fff;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.25);
 }
+.close {
+  position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 999px;
+  background: #fff; color: #171717; cursor: pointer;
+}
+.close:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 iframe { width: 100%; height: 100%; border: 0; display: block; }
-@media (prefers-color-scheme: dark) { .frame { background: #171717; } }
+@media (prefers-color-scheme: dark) { .frame, .close { background: #171717; } .close { color: #fff; } }
 @media (prefers-reduced-motion: reduce) { .frame { transition: none; } }
 @media (max-width: 480px) {
   .frame { width: 100vw; max-width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
