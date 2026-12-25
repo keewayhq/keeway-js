@@ -67,16 +67,11 @@ export type FailReason = "cancelled" | "expired";
 
 /** How a test checkout can end. "error" is a checkout that can't load. */
 export const TEST_RESULTS = ["exact", "less", "more", "cancelled", "expired", "error"] as const;
-/** Names from before 0.4. The checkout still takes them. */
-export const OLD_TEST_RESULTS = ["paid", "underpaid", "overpaid", "late", "refunded"] as const;
-export type TestResult = (typeof TEST_RESULTS)[number] | (typeof OLD_TEST_RESULTS)[number];
+export type TestResult = (typeof TEST_RESULTS)[number];
 
 export function isTestResult(value: unknown): value is TestResult {
-  return ([...TEST_RESULTS, ...OLD_TEST_RESULTS] as unknown[]).includes(value);
+  return (TEST_RESULTS as readonly unknown[]).includes(value);
 }
-
-/** Why a payment did not count. All of the money goes back to the customer. */
-export type FailedReason = "underpaid" | "overpaid" | "late" | "wrong_coin" | "already_paid";
 
 /** Keeway icon, 43 x 47 viewBox. Never recolour it. */
 export const ICON_VIEWBOX = "0 0 43 47";

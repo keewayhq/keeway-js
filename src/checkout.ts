@@ -1,21 +1,10 @@
 import { track } from "./analytics";
-import { checkoutOrigin, getConfig } from "./config";
-import { VERSION, isTestResult, type FailedReason, type FailReason, type SentAmount, type TestResult } from "./constants";
+import { checkoutOrigin, getConfig, requirePublishableKey } from "./config";
+import { VERSION, isTestResult, type FailReason, type SentAmount, type TestResult } from "./constants";
 import { KeewayError } from "./error";
-import { getCheckoutStatus } from "./session";
+import { getCheckoutStatus, readClientSecret } from "./session";
 
 export { KeewayError } from "./error";
-
-export interface CheckoutResult {
-  sessionId: string;
-  /** What the checkout page saw. Always confirm on your server before you give value. */
-  status: "paid";
-}
-
-export interface PaymentFailedInfo {
-  sessionId: string;
-  reason: FailedReason;
-}
 
 export interface SentInfo {
   sessionId: string;
@@ -45,14 +34,6 @@ export interface CheckoutCallbacks {
    * already sent it can close the pop up, and your webhook hears the result.
    */
   onClose?: () => void;
-  /** @deprecated Use `onSent` with amount "exact". */
-  onSuccess?: (result: CheckoutResult) => void;
-  /** @deprecated Use `onSent` with amount "less" or "more". */
-  onPaymentFailed?: (info: PaymentFailedInfo) => void;
-  /** @deprecated Use `onFailed` with reason "cancelled". */
-  onCancel?: (info: { sessionId: string }) => void;
-  /** @deprecated Use `onFailed` with reason "expired". */
-  onExpired?: (info: { sessionId: string }) => void;
 }
 
 export interface OpenCheckoutOptions extends CheckoutCallbacks {
@@ -71,13 +52,10 @@ export type CheckoutMessage =
   | { keeway: 1; type: "ready"; sessionId: string }
   | { keeway: 1; type: "size"; sessionId: string; height: number }
   | { keeway: 1; type: "result"; sessionId: string; result: SentAmount | FailReason }
-  | { keeway: 1; type: "paid"; sessionId: string }
-  | { keeway: 1; type: "payment_failed"; sessionId: string; reason: FailedReason }
   | { keeway: 1; type: "closed"; sessionId: string }
-  | { keeway: 1; type: "expired"; sessionId: string }
   | { keeway: 1; type: "error"; sessionId: string; code?: string; message?: string };
 
-const TYPES = new Set(["ready", "size", "result", "paid", "payment_failed", "closed", "expired", "error"]);
+const TYPES = new Set(["ready", "size", "result", "closed", "error"]);
 
 export function parseCheckoutMessage(data: unknown, sessionId: string): CheckoutMessage | null {
   let value = data;
@@ -101,33 +79,28 @@ export function reportResult(sessionId: string, result: string, callbacks: Pick<
   else if (result === "cancelled" || result === "expired") callbacks.onFailed?.({ sessionId, reason: result });
 }
 
-const SESSION_ID = /^[A-Za-z0-9_-]{8,128}$/;
-
-export function isSessionId(value: unknown): value is string {
-  return typeof value === "string" && SESSION_ID.test(value);
-}
-
-export function checkoutUrl(sessionId: string, embed: "web" | "redirect", testResult?: TestResult): string {
-  const { checkoutUrl: base } = getConfig();
-  const url = new URL(`${base}/c/${encodeURIComponent(sessionId)}`);
+export function checkoutUrl(clientSecret: string, embed: "web" | "redirect", testResult?: TestResult): string {
+  const { checkoutUrl: base, publishableKey } = getConfig();
+  const { sessionId, secret } = readClientSecret(clientSecret);
+  const url = new URL(`${base}/c/${sessionId}`);
   if (embed === "web") {
     url.searchParams.set("embed", "web");
     url.searchParams.set("origin", window.location.origin);
+    url.searchParams.set("key", publishableKey!);
   }
   if (isTestResult(testResult)) url.searchParams.set("test_result", testResult);
   url.searchParams.set("v", VERSION);
+  // After the #, so the secret is never sent with the address.
+  url.hash = secret;
   return url.toString();
 }
 
 let open: CheckoutHandle | null = null;
 
-/** Opens the Keeway checkout for a session your server created. */
-export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {}): CheckoutHandle {
-  if (!isSessionId(sessionId)) {
-    const err = new KeewayError("invalid_session", "Keeway: a valid checkout session id is required");
-    options.onError?.(err);
-    throw err;
-  }
+/** Opens the Keeway checkout with the `client_secret` of a session your server created. Call `configure` first. */
+export function openCheckout(clientSecret: string, options: OpenCheckoutOptions = {}): CheckoutHandle {
+  requirePublishableKey();
+  const { sessionId } = readClientSecret(clientSecret);
   if (typeof window === "undefined" || typeof document === "undefined") {
     throw new KeewayError("no_browser", "Keeway: openCheckout runs in the browser only");
   }
@@ -135,7 +108,7 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
   track("keeway_sdk_checkout_opened", { session_id: sessionId, mode: options.mode ?? "popup" });
 
   if (options.mode === "redirect") {
-    window.location.assign(checkoutUrl(sessionId, "redirect", options.testResult));
+    window.location.assign(checkoutUrl(clientSecret, "redirect", options.testResult));
     return { close() {} };
   }
 
@@ -151,7 +124,7 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
   shadow.innerHTML = `<style>${OVERLAY_CSS}</style><div class="backdrop" part="backdrop"><div class="frame"></div></div>`;
 
   const iframe = document.createElement("iframe");
-  iframe.src = checkoutUrl(sessionId, "web", options.testResult);
+  iframe.src = checkoutUrl(clientSecret, "web", options.testResult);
   iframe.title = "Keeway checkout";
   iframe.allow = "clipboard-write";
   iframe.setAttribute("referrerpolicy", "strict-origin");
@@ -187,13 +160,6 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
     reportResult(sessionId, result, options);
   };
 
-  const cancel = () => {
-    if (done) return;
-    finish();
-    track("keeway_sdk_checkout_cancelled", { session_id: sessionId });
-    options.onCancel?.({ sessionId });
-  };
-
   const fail = (error: KeewayError) => {
     if (done) return;
     finish();
@@ -217,24 +183,8 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
       case "result":
         tell(msg.result);
         break;
-      case "paid":
-        tell("exact");
-        finish();
-        track("keeway_sdk_checkout_succeeded", { session_id: sessionId });
-        options.onSuccess?.({ sessionId, status: "paid" });
-        break;
-      case "payment_failed":
-        track("keeway_sdk_checkout_payment_failed", { session_id: sessionId, reason: msg.reason });
-        options.onPaymentFailed?.({ sessionId, reason: msg.reason });
-        break;
       case "closed":
-        cancel();
-        break;
-      case "expired":
-        tell("expired");
         finish();
-        track("keeway_sdk_checkout_expired", { session_id: sessionId });
-        options.onExpired?.({ sessionId });
         break;
       case "error":
         fail(new KeewayError(msg.code ?? "checkout_error", msg.message ?? "Keeway: checkout failed"));
@@ -246,21 +196,19 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
     if (event.key !== "Escape") return;
     // The page asks before it cancels an order the customer may have paid.
     if (ready) iframe.contentWindow?.postMessage({ keeway: 1, type: "close" }, origin);
-    else cancel();
+    else finish();
   };
 
   window.addEventListener("message", onMessage);
   document.addEventListener("keydown", onKey);
 
-  const handle: CheckoutHandle = { close: cancel };
+  const handle: CheckoutHandle = { close: finish };
   open = handle;
 
-  // A key from another business or mode, or a website that is not on its list.
-  if (getConfig().publishableKey) {
-    getCheckoutStatus(sessionId).catch((e: unknown) => {
-      if (e instanceof KeewayError && e.code === "key_not_allowed") fail(e);
-    });
-  }
+  // The page can't load on a website that is not on the key's list, so ask why from here.
+  getCheckoutStatus(clientSecret).catch((e: unknown) => {
+    if (e instanceof KeewayError && e.code === "key_not_allowed") fail(e);
+  });
   return handle;
 }
 

@@ -5,6 +5,12 @@ const body = JSON.stringify({ id: "evt_1", type: "checkout.session.paid", create
 const now = 1_797_500_000;
 
 describe("verifyWebhook", () => {
+  it("matches a signature made with openssl", async () => {
+    const v1 = "4d1eacc6f41d8bad07e64d020ec89414fc7f26bcbcd32648b1701720e726d7a9";
+    expect(await signWebhook('{"a":1}', "whsec_a", now)).toBe(`t=${now},v1=${v1}`);
+    await expect(verifyWebhook('{"a":1}', `t=${now},v0=junk,v1=${v1},extra=1`, "whsec_a", { now })).resolves.toEqual({ a: 1 });
+  });
+
   it("accepts a valid signature", async () => {
     const header = await signWebhook(body, "whsec_a", now);
     const event = await verifyWebhook(body, header, "whsec_a", { now });

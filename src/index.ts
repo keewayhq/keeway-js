@@ -4,10 +4,8 @@ export {
   KeewayError,
   type CheckoutCallbacks,
   type CheckoutHandle,
-  type CheckoutResult,
   type FailedInfo,
   type OpenCheckoutOptions,
-  type PaymentFailedInfo,
   type SentInfo,
 } from "./checkout";
 export { getCheckoutStatus, type CheckoutStatusResult } from "./session";
@@ -25,7 +23,6 @@ export {
   type Shape,
   type PaymentMethod,
   type TestResult,
-  type FailedReason,
   type FailReason,
   type SentAmount,
 } from "./constants";

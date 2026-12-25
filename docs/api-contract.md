@@ -5,8 +5,9 @@ The SDKs code against this contract. keeway-api serves it (internal/checkout) an
 ## Keys
 
 - Secret keys: `sk_live_...` and `sk_test_...`. Server only. A business can hold two active keys at once, so a key can be rolled without downtime.
-- Publishable keys: `pk_live_...` and `pk_test_...`. Safe in a website or app. Opens a checkout and reads its status, nothing else.
-- Session ids: `cs_live_...` and `cs_test_...`. Safe to show in the browser.
+- Publishable keys: `pk_live_...` and `pk_test_...`. Safe in a website or app. Required to open a checkout in a website or app and to read its status. It does nothing else.
+- Session ids: `cs_live_...` and `cs_test_...`. Safe in logs and addresses: they open nothing on their own.
+- Client secrets: `{session id}_secret_{letters and numbers}`. They let one browser or app use one checkout. Only the create and retrieve answers hold them, never a webhook or a log.
 
 ## POST /v1/checkout/sessions
 
@@ -44,7 +45,8 @@ Response `201`:
   "reference": "IU-10482",
   "description": "Order IU-10482",
   "methods": ["bank_transfer", "stablecoin"],
-  "url": "https://pay.keeway.io/c/cs_live_...",
+  "client_secret": "cs_live_..._secret_...",
+  "url": "https://pay.keeway.io/c/cs_live_...#...",
   "metadata": { "order_id": "IU-10482" },
   "created_at": "2026-12-17T09:00:00Z",
   "expires_at": "2026-12-17T09:30:00Z",
@@ -87,7 +89,7 @@ The exact shapes are the types in `src/server/types.ts`. Each key does only what
 
 ## GET /v1/checkout/sessions/{id}/public
 
-No key needed. `?key=pk_...` checks that the key, mode and website fit. CORS open. The button calls it to build the tagline.
+Headers: `Authorization: Bearer pk_...` and `Keeway-Client-Secret`, both required. The key, its mode and the website must fit, else `403 key_not_allowed`. A wrong client secret gets the same `404` as an unknown id. Any website may call it (CORS). The button calls it to build the tagline.
 
 ```json
 { "id": "cs_live_...", "status": "open", "methods": ["bank_transfer", "stablecoin"] }
@@ -95,14 +97,16 @@ No key needed. `?key=pk_...` checks that the key, mode and website fit. CORS ope
 
 Return nothing else: no amount, reference or merchant data.
 
-## Checkout page: pay.keeway.io/c/{id}
+## Checkout page: pay.keeway.io/c/{id}#{secret}
 
-Query: `embed=web` (pop up), `embed=rn` (React Native WebView) or none (redirect), plus `origin`, `v` and, for test sessions, `test_result`.
+The part after `#` is what follows `_secret_` in the client secret. Browsers never send it with an address, so it is in no log on the way. The page sends the whole client secret in the `Keeway-Client-Secret` header. Receipts and invoices open with a `token` that works for documents only.
+
+Query: `embed=web` (pop up), `embed=rn` (React Native WebView) or none (redirect), plus `origin`, `v`, `key` (the publishable key, required with `embed`) and, for test sessions, `test_result`.
 
 When embedded, the page talks to the SDK with messages shaped like:
 
 ```json
-{ "keeway": 1, "type": "paid", "sessionId": "cs_live_..." }
+{ "keeway": 1, "type": "result", "result": "exact", "sessionId": "cs_live_..." }
 ```
 
 | `type`    | When                                      | Extra fields        |
@@ -110,10 +114,7 @@ When embedded, the page talks to the SDK with messages shaped like:
 | `ready`   | Page loaded                               |                     |
 | `size`    | The page changed height. The web pop up follows it, up to the window. `embed=web` only | `height`, in px |
 | `result`  | It ended: `exact`, `less`, `more`, `cancelled` or `expired`. Sent once | `result` |
-| `paid`    | Close the pop up after an exact payment   |                     |
-| `payment_failed` | Wrong amount, or late. The page stays open. For SDKs before 0.4 | `reason` |
-| `closed`  | Close the pop up: the customer cancelled, or closed it |                     |
-| `expired` | Session timed out. After a late payment it is sent when the customer closes the page | |
+| `closed`  | Close the pop up. On its own it says nothing about the money |                     |
 | `error`   | Something failed                          | `code`, `message`   |
 
 - Web: `window.parent.postMessage(msg, origin)`, using the `origin` query value. Only send to that origin.
@@ -139,8 +140,9 @@ Keeway-Signature: t=1797500000,v1=<hex hmac-sha256 of "t.body">
 { "id": "evt_...", "object": "event", "type": "checkout.session.paid", "livemode": true, "created_at": "...", "data": { "id": "cs_live_...", "object": "checkout.session", "status": "paid", "result": "exact", "livemode": true, "amount": "285000.00", "currency": "NGN", "reference": "IU-10482", "method": "bank_transfer", "paid_at": "...", "metadata": { "order_id": "IU-10482" } } }
 ```
 
-- Each delivery also carries `Keeway-Event-Id`. Retries back off from 1 minute to 12 hours, 12 attempts over about three days. Answer 2xx to stop them.
-- Secrets look like `whsec_...`. Rolling one keeps the old secret signing for 24 hours.
+- Each delivery also carries `Keeway-Event-Id`. Retries back off from 1 minute to 12 hours, 16 attempts over about three days, each signed again with a fresh `t`. Answer 2xx within 10 seconds to stop them. Redirects count as failures.
+- The same event can come twice, and events can come out of order. Keep the ids you have handled, and trust `data.status`, not the order.
+- Secrets look like `whsec_...`. Rolling one keeps the old secret signing for 24 hours unless the business picks now, 3 days or 7 days.
 - `payment_failed` carries `reason`, `amount_received`, `amount_expected` and `refund_status`. `refunded` carries `refund_amount`, `refund_currency` and `total_refunded`.
 
 ## Hosting

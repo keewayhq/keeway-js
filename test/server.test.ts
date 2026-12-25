@@ -47,7 +47,7 @@ describe("createKeeway", () => {
       [() => keeway.webhooks.list(), "GET /v1/webhooks"],
       [() => keeway.webhooks.update("we_1", { paused: true }), "PATCH /v1/webhooks/we_1"],
       [() => keeway.webhooks.delete("we_1"), "DELETE /v1/webhooks/we_1"],
-      [() => keeway.test.checkout.finish("cs_1", { result: "underpaid", amount: "4" }), "POST /v1/test/checkout/sessions/cs_1/finish"],
+      [() => keeway.test.checkout.finish("cs_1", { result: "less", amount: "4" }), "POST /v1/test/checkout/sessions/cs_1/finish"],
       [() => keeway.test.payouts.finish("po_1", { result: "failed", reason: "bank_offline" }), "POST /v1/test/payouts/po_1/finish"],
       [() => keeway.test.topups.finish("tu_1", { result: "completed" }), "POST /v1/test/topups/tu_1/finish"],
     ];
@@ -60,8 +60,8 @@ describe("createKeeway", () => {
 
   it("cuts amounts to two decimals and refuses numbers", async () => {
     const { keeway, sent } = setup();
-    await keeway.checkout.refunds.create("cs_1", { amount: "50000.999", reason: "out_of_stock" });
-    expect(sent().body).toEqual({ amount: "50000.99", reason: "out_of_stock" });
+    await keeway.topups.create({ amount: "50000.999", currency: "NGN" }, { idempotencyKey: "a" });
+    expect(sent().body).toEqual({ amount: "50000.99", currency: "NGN" });
     await keeway.checkout.refunds.create("cs_1", { reason: "out_of_stock" });
     expect(sent().body).toEqual({ reason: "out_of_stock" });
     expect(() => keeway.topups.create({ amount: 10 as never, currency: "NGN" }, { idempotencyKey: "a" })).toThrow(/string/);

@@ -58,8 +58,11 @@ export type CheckoutStatus = "open" | "paid" | "expired" | "cancelled" | "refund
 export type CheckoutResultCode = SentAmount | FailReason;
 
 export interface CheckoutSession {
+  /** For your records and logs. It opens nothing on its own. */
   id: string;
   object: "checkout.session";
+  /** Send this to your page or app, over HTTPS, for this customer only. Do not log it or put it in an address. */
+  client_secret: string;
   status: CheckoutStatus;
   /** Null while it is open. */
   result: CheckoutResultCode | null;
@@ -69,7 +72,7 @@ export interface CheckoutSession {
   reference: string;
   description?: string | null;
   methods: PaymentMethod[];
-  /** Hosted checkout page, for redirects and payment links. */
+  /** Hosted checkout page, for redirects and payment links. It holds the client secret: give it to the customer only. */
   url: string;
   success_url?: string | null;
   cancel_url?: string | null;
@@ -87,8 +90,6 @@ export interface CheckoutSession {
 }
 
 export interface CreateRefundParams {
-  /** @deprecated A refund is always the whole order. Leave it out: any other amount is refused. */
-  amount?: AmountInput;
   reason?: string;
 }
 
@@ -301,7 +302,7 @@ export interface WebhookEndpoint {
 
 export interface FinishCheckoutParams {
   /** The result "error" only exists on the page, see `testResult`. */
-  result: Exclude<TestResult, "error">;
+  result: Exclude<TestResult, "error"> | "late" | "refunded";
   /** Default: the first one the checkout offers. */
   method?: "bank_transfer" | "stablecoin";
   /** What came in, with "less" or "more". */

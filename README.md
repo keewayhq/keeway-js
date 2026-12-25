@@ -13,11 +13,18 @@ No build step? Use the script tag from `widget.keeway.io` instead (see below).
 ## How it works
 
 1. Your server creates a checkout session with your secret key.
-2. Your page shows the button with that session id.
+2. Your page shows the button with your publishable key and the `client_secret` of that session.
 3. The customer pays in the Keeway checkout.
 4. Keeway sends a signed webhook to your server. Give value only after you check it.
 
 The browser never sees your secret key and never decides if a payment went through.
+
+| What | Looks like | Where it lives |
+| ---- | ---------- | -------------- |
+| Secret key | `sk_live_...` | Your server only |
+| Publishable key | `pk_live_...` | Your website or app. Safe to show |
+| Client secret | `cs_live_..._secret_...` | Your server makes it, the page of that one customer uses it. Don't log it or put it in an address |
+| Session id | `cs_live_...` | Your records. It opens nothing on its own |
 
 A payment must match the order to the cent. If the customer sends less or more, the order is cancelled and all of the money goes back by itself, to where it came from. To try again, create a new session.
 
@@ -53,12 +60,23 @@ const session = await keeway.checkout.sessions.create({
   customer: { email: "ada@customer.example" }, // optional, gets the receipt
 });
 
-// send session.id to the page
+// save session.id with the order
+// send session.client_secret to the page
 ```
 
 Amounts are decimal strings in major units. Extra decimals are cut off, never rounded. Numbers are refused, so float errors can't creep in.
 
 ## 2. Show the button
+
+Set your publishable key once, when your page starts. It is required, and it is in your dashboard under Developers.
+
+```ts
+import { configure } from "@keeway/js"; // also in @keeway/js/react and @keeway/js/element
+
+configure({ publishableKey: "pk_live_..." });
+```
+
+A checkout from another business, the wrong mode or a website that is not on your list gets the error `key_not_allowed`.
 
 ### Plain HTML, Angular or Vue
 
@@ -67,7 +85,7 @@ import "@keeway/js/element"; // registers <keeway-button>
 ```
 
 ```html
-<keeway-button session="cs_live_..." prefix="Pay with" theme="black" shape="rect"></keeway-button>
+<keeway-button client-secret="cs_live_..._secret_..." prefix="Pay with" theme="black" shape="rect"></keeway-button>
 ```
 
 ### React
@@ -75,12 +93,12 @@ import "@keeway/js/element"; // registers <keeway-button>
 ```tsx
 import { KeewayButton } from "@keeway/js/react";
 
-export function PayButton({ sessionId }: { sessionId: string }) {
-  return <KeewayButton session={sessionId} theme="black" onSent={({ amount }) => amount === "exact" && confirmOnServer(sessionId)} />;
+export function PayButton({ clientSecret }: { clientSecret: string }) {
+  return <KeewayButton clientSecret={clientSecret} theme="black" onSent={({ sessionId, amount }) => amount === "exact" && confirmOnServer(sessionId)} />;
 }
 ```
 
-It takes the options and callbacks from this page, also `createSession`, and works on server-rendered pages like Next.js. Don't write the `<keeway-button>` tag yourself on those pages: React skips functions and events on tags that came from the server, so the button can stay disabled and you can miss the events.
+It takes the options and callbacks from this page, also `fetchClientSecret`, and works on server-rendered pages like Next.js. Don't write the `<keeway-button>` tag yourself on those pages: React skips functions and events on tags that came from the server, so the button can stay disabled and you can miss the events.
 
 ### Create the session on click
 
@@ -93,7 +111,7 @@ button("#pay-with-keeway", {
   prefix: "Checkout with",
   theme: "outline",
   shape: "pill",
-  createSession: () => fetch("/api/keeway/session", { method: "POST" }).then((r) => r.json()).then((r) => r.id),
+  fetchClientSecret: () => fetch("/api/keeway/session", { method: "POST" }).then((r) => r.json()).then((r) => r.clientSecret),
   onSent: ({ sessionId, amount }) => (amount === "exact" ? confirmOnServer(sessionId) : showNotPaid(amount)),
   onFailed: ({ reason }) => showNotPaid(reason),
   onError: (err) => console.error(err.code, err.message),
@@ -117,7 +135,7 @@ The same names work in `@keeway/js`, `@keeway/react-native` and the script tag.
 - The button always ends with the Keeway icon and "Keeway". The prefix is a fixed list, not free text.
 - The width fills its container, with a minimum of 160 px.
 - The tagline under the button lists the methods switched on for the session, like "Stablecoins". Under the white button it takes the text color of your page.
-- The button is disabled until it has a `session` or a `createSession` function.
+- The button is disabled until it has a `clientSecret` or a `fetchClientSecret` function.
 - Use black on light pages, white on dark pages, and outline when black is too heavy.
 
 ### Events
@@ -133,14 +151,12 @@ After `less` or `more` the pop up stays open, so the customer can read what happ
 
 `keeway-sent` means the checkout page saw the payment. Always confirm on your server before you ship.
 
-`onSuccess`, `onPaymentFailed`, `onCancel` and `onExpired`, and their events, still work from older versions. Use the ones above in new code.
-
 ## Open the checkout yourself
 
 ```ts
 import { openCheckout } from "@keeway/js";
 
-openCheckout(sessionId, {
+openCheckout(clientSecret, {
   onSent: ({ amount }) => {}, // "exact", "less" or "more"
   onFailed: ({ reason }) => {}, // "cancelled" or "expired"
 });
@@ -148,17 +164,7 @@ openCheckout(sessionId, {
 
 Pass `mode: "redirect"` to send the customer to `pay.keeway.io` instead of a pop up.
 
-On a thank you page, `getCheckoutStatus(sessionId)` tells you if it is paid. It needs no secret key.
-
-### Publishable key
-
-A publishable key (`pk_live_...` or `pk_test_...`) is safe in your website. It is optional. With one set, a checkout from another business, the wrong mode or a website that is not on your list gets the error `key_not_allowed`.
-
-```ts
-import { configure } from "@keeway/js";
-
-configure({ publishableKey: "pk_live_..." });
-```
+`getCheckoutStatus(clientSecret)` tells the page if a checkout is paid.
 
 ## 3. Check the webhook
 
@@ -180,6 +186,18 @@ app.post("/webhooks/keeway", express.raw({ type: "application/json" }), async (r
 ```
 
 Pass the raw body, exactly as received. While you roll a webhook secret, pass both the new and the old one, so nothing fails during the switch. TypeScript knows what `event.data` holds from `event.type`.
+
+In a language without our kit, check it by hand. This is the same method that Stripe uses.
+
+1. Split the `Keeway-Signature` header on `,`. Keep `t` and every `v1`. Ignore anything else.
+2. Join `t`, a full stop and the raw body: `t.body`.
+3. Make an HMAC-SHA256 of that text, in hex. The key is the whole secret, with `whsec_`.
+4. Compare it with every `v1` in constant time. One match is enough: while you roll a secret there are two.
+5. Refuse it if `t` is more than 5 minutes from your clock.
+
+The [samples](https://github.com/keewayhq/example-integrations) do this in Go, Python, PHP, Ruby, Java, C# and Rust.
+
+Answer 2xx within 10 seconds, then do the slow work. If you don't, we try again for 3 days, a little later each time. Each try has a fresh `t` and signature. The same event can come twice, and events can come out of order.
 
 | Event                             | When                                      |
 | --------------------------------- | ----------------------------------------- |
@@ -262,9 +280,9 @@ try {
 For sites with no build step:
 
 ```html
-<script src="https://widget.keeway.io/v1/keeway.js" defer></script>
+<script src="https://widget.keeway.io/v1/keeway.js" data-publishable-key="pk_live_..." defer></script>
 
-<keeway-button session="cs_live_..."></keeway-button>
+<keeway-button client-secret="cs_live_..._secret_..."></keeway-button>
 
 <script>
   document.querySelector("keeway-button").addEventListener("keeway-sent", (e) => {
@@ -284,11 +302,11 @@ Use a `sk_test_` key. Test sessions start with `cs_test_`. Nothing in test mode 
 A test checkout goes through the same steps as a real one. At the last step it asks how the payment should end. `testResult` picks the answer for you:
 
 ```ts
-openCheckout(sessionId, { testResult: "less", onSent: ({ amount }) => {} });
+openCheckout(clientSecret, { testResult: "less", onSent: ({ amount }) => {} });
 ```
 
 ```html
-<keeway-button session="cs_test_..." test-result="expired"></keeway-button>
+<keeway-button client-secret="cs_test_..._secret_..." test-result="expired"></keeway-button>
 ```
 
 `testResult` is `exact`, `less`, `more`, `cancelled`, `expired` or `error` (a checkout that can't load). A live checkout ignores it.

@@ -3,6 +3,8 @@
 import { createElement, useEffect, useRef, type ReactElement } from "react";
 import { button, type ButtonHandle, type ButtonOptions } from "./button";
 
+export { configure } from "./config";
+
 export type KeewayButtonProps = ButtonOptions & { className?: string };
 
 /**
@@ -11,13 +13,13 @@ export type KeewayButtonProps = ButtonOptions & { className?: string };
  * <keeway-button> from an effect instead.
  */
 export function KeewayButton(props: KeewayButtonProps): ReactElement {
-  const { className, session, prefix, theme, shape, height, tagline, mode, testResult, disabled } = props;
+  const { className, clientSecret, prefix, theme, shape, height, tagline, mode, testResult, disabled } = props;
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<ButtonHandle | null>(null);
   const latest = useRef(props);
-  const canCreate = Boolean(props.createSession);
+  const canFetch = Boolean(props.fetchClientSecret);
   const look: ButtonOptions = {
-    session,
+    clientSecret,
     prefix,
     theme,
     shape,
@@ -26,7 +28,7 @@ export function KeewayButton(props: KeewayButtonProps): ReactElement {
     mode,
     testResult,
     disabled,
-    createSession: canCreate ? () => latest.current.createSession!() : undefined,
+    fetchClientSecret: canFetch ? () => latest.current.fetchClientSecret!() : undefined,
   };
 
   useEffect(() => {
@@ -39,10 +41,6 @@ export function KeewayButton(props: KeewayButtonProps): ReactElement {
       onSent: (info) => latest.current.onSent?.(info),
       onFailed: (info) => latest.current.onFailed?.(info),
       onClose: () => latest.current.onClose?.(),
-      onSuccess: (result) => latest.current.onSuccess?.(result),
-      onPaymentFailed: (info) => latest.current.onPaymentFailed?.(info),
-      onCancel: (info) => latest.current.onCancel?.(info),
-      onExpired: (info) => latest.current.onExpired?.(info),
       onError: (error) => latest.current.onError?.(error),
     });
     handle.current = drawn;
@@ -52,10 +50,10 @@ export function KeewayButton(props: KeewayButtonProps): ReactElement {
     };
   }, []);
 
-  // Only when the look or the session changes: each update draws the button again.
+  // Only when the look or the checkout changes: each update draws the button again.
   useEffect(() => {
     handle.current?.update(look);
-  }, [session, prefix, theme, shape, height, tagline, mode, testResult, disabled, canCreate]);
+  }, [clientSecret, prefix, theme, shape, height, tagline, mode, testResult, disabled, canFetch]);
 
   return createElement("div", { ref: host, className });
 }

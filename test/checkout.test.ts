@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configure } from "../src/config";
 import { openCheckout, parseCheckoutMessage } from "../src/checkout";
 
 const SID = "cs_test_abc12345";
+const SECRET = `${SID}_secret_s3cr3t`;
 
 function frame(): HTMLIFrameElement {
   const overlay = document.querySelector("[data-keeway-checkout]")!;
@@ -13,48 +14,57 @@ function post(data: unknown, origin = "https://pay.keeway.io", source?: Window |
   window.dispatchEvent(new MessageEvent("message", { data, origin, source: source === undefined ? frame().contentWindow : source }));
 }
 
+beforeEach(() => {
+  configure({ publishableKey: "pk_test_abc" });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: SID, status: "open", methods: [] }))));
+});
+
 afterEach(() => {
   document.body.innerHTML = "";
   document.documentElement.style.overflow = "";
-  configure({ publishableKey: "" });
   vi.unstubAllGlobals();
 });
 
 describe("parseCheckoutMessage", () => {
   it("accepts known messages for this session only", () => {
-    expect(parseCheckoutMessage({ keeway: 1, type: "paid", sessionId: SID }, SID)?.type).toBe("paid");
+    expect(parseCheckoutMessage({ keeway: 1, type: "result", sessionId: SID }, SID)?.type).toBe("result");
     expect(parseCheckoutMessage(JSON.stringify({ keeway: 1, type: "closed", sessionId: SID }), SID)?.type).toBe("closed");
-    expect(parseCheckoutMessage({ keeway: 1, type: "paid", sessionId: "cs_other_123456" }, SID)).toBeNull();
+    expect(parseCheckoutMessage({ keeway: 1, type: "result", sessionId: "cs_other_123456" }, SID)).toBeNull();
     expect(parseCheckoutMessage({ keeway: 1, type: "hack", sessionId: SID }, SID)).toBeNull();
     expect(parseCheckoutMessage("not json", SID)).toBeNull();
   });
 });
 
 describe("openCheckout", () => {
-  it("rejects a bad session id", () => {
-    expect(() => openCheckout("x")).toThrow(/session id/);
+  it("takes a client secret, not an id", () => {
+    expect(() => openCheckout(SID)).toThrow(expect.objectContaining({ code: "invalid_client_secret" }));
+  });
+
+  it("needs a publishable key", () => {
+    configure({ publishableKey: "" });
+    expect(() => openCheckout(SECRET)).toThrow(expect.objectContaining({ code: "missing_publishable_key" }));
+    expect(document.querySelector("[data-keeway-checkout]")).toBeNull();
   });
 
   it("opens an iframe on pay.keeway.io and locks scroll", () => {
-    openCheckout(SID);
+    openCheckout(SECRET);
     const src = new URL(frame().src);
     expect(src.origin).toBe("https://pay.keeway.io");
     expect(src.pathname).toBe(`/c/${SID}`);
     expect(src.searchParams.get("embed")).toBe("web");
+    expect(src.searchParams.get("key")).toBe("pk_test_abc");
     expect(document.documentElement.style.overflow).toBe("hidden");
   });
 
-  it("calls onSuccess on a paid message from the checkout frame", () => {
-    const onSuccess = vi.fn();
-    openCheckout(SID, { onSuccess });
-    post({ keeway: 1, type: "paid", sessionId: SID });
-    expect(onSuccess).toHaveBeenCalledWith({ sessionId: SID, status: "paid" });
-    expect(document.querySelector("[data-keeway-checkout]")).toBeNull();
-    expect(document.documentElement.style.overflow).toBe("");
+  it("keeps the secret out of the part of the address that is sent", () => {
+    openCheckout(SECRET);
+    const [sent, hash] = frame().src.split("#");
+    expect(hash).toBe("s3cr3t");
+    expect(sent).not.toContain("s3cr3t");
   });
 
   it("is as tall as the page says, and ignores a height that makes no sense", () => {
-    openCheckout(SID);
+    openCheckout(SECRET);
     const box = frame().parentElement!;
     post({ keeway: 1, type: "size", sessionId: SID, height: 512 });
     expect(box.style.getPropertyValue("--height")).toBe("512px");
@@ -63,61 +73,43 @@ describe("openCheckout", () => {
   });
 
   it("ignores messages from other origins or windows", () => {
-    const onSuccess = vi.fn();
-    openCheckout(SID, { onSuccess });
-    post({ keeway: 1, type: "paid", sessionId: SID }, "https://evil.example");
-    post({ keeway: 1, type: "paid", sessionId: SID }, "https://pay.keeway.io", window);
-    expect(onSuccess).not.toHaveBeenCalled();
+    const onSent = vi.fn();
+    openCheckout(SECRET, { onSent });
+    post({ keeway: 1, type: "result", sessionId: SID, result: "exact" }, "https://evil.example");
+    post({ keeway: 1, type: "result", sessionId: SID, result: "exact" }, "https://pay.keeway.io", window);
+    expect(onSent).not.toHaveBeenCalled();
   });
 
-  it("cancels on Escape and on a closed message", () => {
-    const onCancel = vi.fn();
-    openCheckout(SID, { onCancel });
+  it("closes on Escape before the page has loaded", async () => {
+    const onClose = vi.fn();
+    openCheckout(SECRET, { onClose });
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-    expect(onCancel).toHaveBeenCalledTimes(1);
-
-    openCheckout(SID, { onCancel });
-    post({ keeway: 1, type: "closed", sessionId: SID });
-    expect(onCancel).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.style.overflow).toBe("");
   });
 
-  it("reports expiry and errors", () => {
-    const onExpired = vi.fn();
+  it("reports errors", () => {
     const onError = vi.fn();
-    openCheckout(SID, { onExpired });
-    post({ keeway: 1, type: "expired", sessionId: SID });
-    expect(onExpired).toHaveBeenCalledWith({ sessionId: SID });
-
-    openCheckout(SID, { onError });
+    openCheckout(SECRET, { onError });
     post({ keeway: 1, type: "error", sessionId: SID, code: "rate_unavailable", message: "Try again" });
     expect(onError.mock.calls[0]![0]).toMatchObject({ code: "rate_unavailable", message: "Try again" });
   });
 
-  it("tells you about a failed payment and stays open for the next try", () => {
-    const onPaymentFailed = vi.fn();
-    const onSuccess = vi.fn();
-    openCheckout(SID, { onPaymentFailed, onSuccess });
-    post({ keeway: 1, type: "payment_failed", sessionId: SID, reason: "underpaid" });
-    expect(onPaymentFailed).toHaveBeenCalledWith({ sessionId: SID, reason: "underpaid" });
-    expect(document.querySelector("[data-keeway-checkout]")).not.toBeNull();
-    post({ keeway: 1, type: "paid", sessionId: SID });
-    expect(onSuccess).toHaveBeenCalledTimes(1);
-  });
-
   it("says what the customer sent, once, before the pop up closes", async () => {
     const calls: string[] = [];
-    openCheckout(SID, { onSent: (i) => calls.push(`sent ${i.amount}`), onSuccess: () => calls.push("success"), onClose: () => calls.push("close") });
+    openCheckout(SECRET, { onSent: (i) => calls.push(`sent ${i.amount}`), onClose: () => calls.push("close") });
     post({ keeway: 1, type: "result", sessionId: SID, result: "exact" });
     expect(document.querySelector("[data-keeway-checkout]")).not.toBeNull();
-    post({ keeway: 1, type: "paid", sessionId: SID });
+    post({ keeway: 1, type: "closed", sessionId: SID });
     await Promise.resolve();
-    expect(calls).toEqual(["sent exact", "success", "close"]);
+    expect(calls).toEqual(["sent exact", "close"]);
   });
 
   it.each(["less", "more"] as const)("stays open after %s, so the customer can read it", (result) => {
     const onSent = vi.fn();
     const onFailed = vi.fn();
-    openCheckout(SID, { onSent, onFailed });
+    openCheckout(SECRET, { onSent, onFailed });
     post({ keeway: 1, type: "result", sessionId: SID, result });
     expect(onSent).toHaveBeenCalledWith({ sessionId: SID, amount: result });
     expect(document.querySelector("[data-keeway-checkout]")).not.toBeNull();
@@ -127,11 +119,11 @@ describe("openCheckout", () => {
     expect(onFailed).not.toHaveBeenCalled();
   });
 
-  it.each([["cancelled", "closed"], ["expired", "expired"]])("fails when it is %s", (reason, type) => {
+  it.each(["cancelled", "expired"])("fails when it is %s", (reason) => {
     const onFailed = vi.fn();
-    openCheckout(SID, { onFailed });
+    openCheckout(SECRET, { onFailed });
     post({ keeway: 1, type: "result", sessionId: SID, result: reason });
-    post({ keeway: 1, type, sessionId: SID });
+    post({ keeway: 1, type: "closed", sessionId: SID });
     expect(onFailed).toHaveBeenCalledTimes(1);
     expect(onFailed).toHaveBeenCalledWith({ sessionId: SID, reason });
   });
@@ -139,7 +131,7 @@ describe("openCheckout", () => {
   it("closing without a result is not a failure", async () => {
     const onFailed = vi.fn();
     const onClose = vi.fn();
-    openCheckout(SID, { onFailed, onClose });
+    openCheckout(SECRET, { onFailed, onClose });
     post({ keeway: 1, type: "closed", sessionId: SID });
     await Promise.resolve();
     expect(onFailed).not.toHaveBeenCalled();
@@ -147,40 +139,39 @@ describe("openCheckout", () => {
   });
 
   it("asks the page to close on Escape once it has loaded", () => {
-    const onCancel = vi.fn();
-    openCheckout(SID, { onCancel });
+    const onClose = vi.fn();
+    openCheckout(SECRET, { onClose });
     post({ keeway: 1, type: "ready", sessionId: SID });
     const ask = vi.spyOn(frame().contentWindow!, "postMessage").mockImplementation(() => {});
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(ask).toHaveBeenCalledWith({ keeway: 1, type: "close" }, "https://pay.keeway.io");
-    expect(onCancel).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("passes the test result to the page, and only a known one", () => {
-    openCheckout(SID, { testResult: "late" });
-    expect(new URL(frame().src).searchParams.get("test_result")).toBe("late");
-    openCheckout(SID, { testResult: "free" as never });
+    openCheckout(SECRET, { testResult: "less" });
+    expect(new URL(frame().src).searchParams.get("test_result")).toBe("less");
+    openCheckout(SECRET, { testResult: "free" as never });
     expect(new URL(frame().src).searchParams.has("test_result")).toBe(false);
   });
 
   it("closes when the publishable key does not fit the checkout", async () => {
     const answer = { error: { code: "key_not_allowed", message: "This publishable key does not match the checkout" } };
-    const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify(answer), { status: 403 }));
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(answer), { status: 403 }));
     vi.stubGlobal("fetch", fetch);
-    configure({ publishableKey: "pk_test_abc" });
     const onError = vi.fn();
-    openCheckout(SID, { onError });
+    openCheckout(SECRET, { onError });
     await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
     expect(onError.mock.calls[0]![0]).toMatchObject({ code: "key_not_allowed" });
-    expect(fetch.mock.calls[0]![0]).toContain(`/v1/checkout/sessions/${SID}/public?key=pk_test_abc`);
+    expect(fetch.mock.calls[0]![0]).toBe(`https://api.keeway.io/v1/checkout/sessions/${SID}/public`);
+    expect(fetch.mock.calls[0]![1].headers).toMatchObject({ Authorization: "Bearer pk_test_abc", "Keeway-Client-Secret": SECRET });
     expect(document.querySelector("[data-keeway-checkout]")).toBeNull();
   });
 
   it("stays open when the status can't be read", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
-    configure({ publishableKey: "pk_test_abc" });
     const onError = vi.fn();
-    openCheckout(SID, { onError });
+    openCheckout(SECRET, { onError });
     await new Promise((r) => setTimeout(r, 0));
     expect(onError).not.toHaveBeenCalled();
     expect(document.querySelector("[data-keeway-checkout]")).not.toBeNull();

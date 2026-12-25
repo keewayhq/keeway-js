@@ -163,8 +163,7 @@ export function createKeeway(options: KeewayServerOptions) {
       refunds: {
         /** Sends back all of a paid order, once, to the account or wallet it came from. Refunds are free. */
         create(session: string, params: CreateRefundParams = {}, opts?: RequestOptions): Promise<Refund> {
-          const amount = params.amount === undefined ? {} : { amount: toAmount(params.amount) };
-          return request("POST", `${sessionPath(session)}/refunds`, { ...params, ...amount }, opts);
+          return request("POST", `${sessionPath(session)}/refunds`, params, opts);
         },
         list(session: string): Promise<{ object: "list"; data: Refund[] }> {
           return request("GET", `${sessionPath(session)}/refunds`);
