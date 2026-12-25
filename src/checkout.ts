@@ -69,6 +69,7 @@ export interface CheckoutHandle {
 /** Messages the checkout page sends with postMessage. */
 export type CheckoutMessage =
   | { keeway: 1; type: "ready"; sessionId: string }
+  | { keeway: 1; type: "size"; sessionId: string; height: number }
   | { keeway: 1; type: "result"; sessionId: string; result: SentAmount | FailReason }
   | { keeway: 1; type: "paid"; sessionId: string }
   | { keeway: 1; type: "payment_failed"; sessionId: string; reason: FailedReason }
@@ -76,7 +77,7 @@ export type CheckoutMessage =
   | { keeway: 1; type: "expired"; sessionId: string }
   | { keeway: 1; type: "error"; sessionId: string; code?: string; message?: string };
 
-const TYPES = new Set(["ready", "result", "paid", "payment_failed", "closed", "expired", "error"]);
+const TYPES = new Set(["ready", "size", "result", "paid", "payment_failed", "closed", "expired", "error"]);
 
 export function parseCheckoutMessage(data: unknown, sessionId: string): CheckoutMessage | null {
   let value = data;
@@ -154,7 +155,8 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
   iframe.title = "Keeway checkout";
   iframe.allow = "clipboard-write";
   iframe.setAttribute("referrerpolicy", "strict-origin");
-  shadow.querySelector(".frame")!.appendChild(iframe);
+  const frame = shadow.querySelector<HTMLElement>(".frame")!;
+  frame.appendChild(iframe);
 
   const previousOverflow = document.documentElement.style.overflow;
   const previousFocus = document.activeElement as HTMLElement | null;
@@ -207,6 +209,10 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
       case "ready":
         ready = true;
         options.onReady?.();
+        break;
+      case "size":
+        // As tall as the step on show. The style sheet keeps it inside the window.
+        if (Number.isFinite(msg.height) && msg.height > 0) frame.style.setProperty("--height", `${msg.height}px`);
         break;
       case "result":
         tell(msg.result);
@@ -267,12 +273,15 @@ const OVERLAY_CSS = `
 }
 .frame {
   width: 440px; max-width: calc(100vw - 32px);
-  height: min(760px, calc(100vh - 32px));
+  height: var(--height, 440px); max-height: calc(100vh - 32px);
+  transition: height 0.2s ease-out;
   border-radius: 16px; overflow: hidden; background: #fff;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.25);
 }
 iframe { width: 100%; height: 100%; border: 0; display: block; }
+@media (prefers-color-scheme: dark) { .frame { background: #171717; } }
+@media (prefers-reduced-motion: reduce) { .frame { transition: none; } }
 @media (max-width: 480px) {
-  .frame { width: 100vw; max-width: 100vw; height: 100dvh; border-radius: 0; }
+  .frame { width: 100vw; max-width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
 }
 `;

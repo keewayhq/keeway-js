@@ -53,6 +53,15 @@ describe("openCheckout", () => {
     expect(document.documentElement.style.overflow).toBe("");
   });
 
+  it("is as tall as the page says, and ignores a height that makes no sense", () => {
+    openCheckout(SID);
+    const box = frame().parentElement!;
+    post({ keeway: 1, type: "size", sessionId: SID, height: 512 });
+    expect(box.style.getPropertyValue("--height")).toBe("512px");
+    for (const height of [0, -5, "9px;color:red", undefined]) post({ keeway: 1, type: "size", sessionId: SID, height });
+    expect(box.style.getPropertyValue("--height")).toBe("512px");
+  });
+
   it("ignores messages from other origins or windows", () => {
     const onSuccess = vi.fn();
     openCheckout(SID, { onSuccess });

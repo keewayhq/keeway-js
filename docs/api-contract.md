@@ -108,6 +108,7 @@ When embedded, the page talks to the SDK with messages shaped like:
 | `type`    | When                                      | Extra fields        |
 | --------- | ----------------------------------------- | ------------------- |
 | `ready`   | Page loaded                               |                     |
+| `size`    | The page changed height. The web pop up follows it, up to the window. `embed=web` only | `height`, in px |
 | `result`  | It ended: `exact`, `less`, `more`, `cancelled` or `expired`. Sent once | `result` |
 | `paid`    | Close the pop up after an exact payment   |                     |
 | `payment_failed` | Wrong amount, or late. The page stays open. For SDKs before 0.4 | `reason` |
