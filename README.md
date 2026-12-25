@@ -147,7 +147,7 @@ The same names work in `@keeway/js`, `@keeway/react-native` and the script tag.
 | `keeway-close`          | none, the pop up is gone        |
 | `keeway-error`          | `{ code, message }`             |
 
-After `less` or `more` the pop up stays open, so the customer can read what happened. `keeway-close` tells you when it is gone. A customer who already sent the money can close the pop up before it arrives: then you get only `keeway-close`, and your webhook hears the result.
+The pop up stays open after the payment, so the customer can read how it ended and save or email the receipt. `keeway-sent` comes at once, `keeway-close` when the customer closes it. To move to another page, wait for `keeway-close`. A customer who already sent the money can close the pop up before it arrives: then you get only `keeway-close`, and your webhook hears the result.
 
 `keeway-sent` means the checkout page saw the payment. Always confirm on your server before you ship.
 
