@@ -10,7 +10,10 @@ interface ThemeTokens {
   disabledBg: string;
   disabledFg: string;
   disabledBorder: string;
+  tagline: string;
 }
+
+const TAGLINE_GREY = "#6B7178";
 
 export const THEME_TOKENS: Record<Theme, ThemeTokens> = {
   black: {
@@ -23,6 +26,7 @@ export const THEME_TOKENS: Record<Theme, ThemeTokens> = {
     disabledBg: "#A3A7AD",
     disabledFg: "#E7E9EC",
     disabledBorder: "#A3A7AD",
+    tagline: TAGLINE_GREY,
   },
   white: {
     bg: "#FFFFFF",
@@ -34,6 +38,8 @@ export const THEME_TOKENS: Record<Theme, ThemeTokens> = {
     disabledBg: "#FFFFFF",
     disabledFg: "#B4B8BE",
     disabledBorder: "#F0F1F3",
+    // Made for dark pages, so it takes the text color of the page.
+    tagline: "inherit",
   },
   outline: {
     bg: "#FFFFFF",
@@ -45,6 +51,7 @@ export const THEME_TOKENS: Record<Theme, ThemeTokens> = {
     disabledBg: "#FFFFFF",
     disabledFg: "#B4B8BE",
     disabledBorder: "#C9CCD1",
+    tagline: TAGLINE_GREY,
   },
 };
 
@@ -87,7 +94,7 @@ button[aria-busy="true"] { cursor: progress; background: ${t.bg}; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2400ms; } }
 .tagline {
-  margin-top: 6px; text-align: center; font-size: 12px; line-height: 16px; color: #6B7178;
+  margin-top: 6px; text-align: center; font-size: 12px; line-height: 16px; color: ${t.tagline};
 }
 `;
 }

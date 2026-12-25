@@ -45,6 +45,13 @@ describe("<keeway-button>", () => {
     expect(b!.shadowRoot!.querySelector(".tagline")).toBeNull();
   });
 
+  it("takes the page's text color for the tagline of the white button", () => {
+    document.body.innerHTML = `<keeway-button session="${SID}" theme="white"></keeway-button><keeway-button session="${SID}"></keeway-button>`;
+    const css = Array.from(document.querySelectorAll("keeway-button"), (el) => el.shadowRoot!.querySelector("style")!.textContent!.split(".tagline")[1]);
+    expect(css[0]).toContain("color: inherit");
+    expect(css[1]).toContain("color: #6B7178");
+  });
+
   it("draws pill buttons with half-height radius", () => {
     document.body.innerHTML = `<keeway-button session="${SID}" shape="pill" height="40" theme="outline"></keeway-button>`;
     const css = document.querySelector("keeway-button")!.shadowRoot!.querySelector("style")!.textContent!;
