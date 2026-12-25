@@ -1,6 +1,6 @@
 import { track } from "./analytics";
 import { ICON_PATH, ICON_VIEWBOX, taglineFor, type TestResult } from "./constants";
-import { KeewayError, isSessionId, openCheckout, type CheckoutHandle, type CheckoutResult, type PaymentFailedInfo } from "./checkout";
+import { KeewayError, isSessionId, openCheckout, type CheckoutHandle, type CheckoutResult, type FailedInfo, type PaymentFailedInfo, type SentInfo } from "./checkout";
 import { ariaLabel, resolveStyle, toBool, type ResolvedStyle } from "./options";
 import { defaultMethods, fetchSessionSummary } from "./session";
 import { buttonCss } from "./styles";
@@ -9,11 +9,21 @@ export const TAG_NAME = "keeway-button";
 
 const OBSERVED = ["session", "prefix", "theme", "shape", "height", "tagline", "disabled", "mode", "test-result"] as const;
 
-/** Events the element fires. In React 19 listen with onkeeway-success etc. */
+/** Events the element fires. In React 19 listen with onkeeway-sent etc. */
 export interface KeewayButtonEventMap {
+  /** The customer sent money: exact, less or more. Only "exact" is a paid order. */
+  "keeway-sent": CustomEvent<SentInfo>;
+  /** No money came: cancelled or expired. */
+  "keeway-failed": CustomEvent<FailedInfo>;
+  /** The pop up is gone, whatever the reason. */
+  "keeway-close": CustomEvent<null>;
+  /** @deprecated Use keeway-sent. */
   "keeway-success": CustomEvent<CheckoutResult>;
+  /** @deprecated Use keeway-sent. */
   "keeway-payment-failed": CustomEvent<PaymentFailedInfo>;
+  /** @deprecated Use keeway-failed. */
   "keeway-cancel": CustomEvent<{ sessionId: string }>;
+  /** @deprecated Use keeway-failed. */
   "keeway-expired": CustomEvent<{ sessionId: string }>;
   "keeway-error": CustomEvent<{ code: string; message: string }>;
 }
@@ -163,6 +173,9 @@ export class KeewayButtonElement extends Base {
           clearTimeout(stopBusy);
           this.#setBusy(false);
         },
+        onSent: (info) => this.#emit("keeway-sent", info),
+        onFailed: (info) => this.#emit("keeway-failed", info),
+        onClose: () => this.#emit("keeway-close", null),
         onSuccess: (result) => {
           done();
           this.#emit("keeway-success", result);

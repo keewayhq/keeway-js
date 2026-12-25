@@ -10,7 +10,7 @@ export interface ButtonOptions extends ButtonStyleOptions, Omit<CheckoutCallback
   createSession?: () => Promise<string> | string;
   /** "popup" (default) or "redirect". */
   mode?: "popup" | "redirect";
-  /** Test checkouts only: how it ends when you press pay. */
+  /** Test checkouts only: the answer picked for you at the last step. */
   testResult?: TestResult;
   /** Force the disabled state. */
   disabled?: boolean;
@@ -38,6 +38,9 @@ export function button(target: string | Element, options: ButtonOptions = {}): B
     el.addEventListener(type, fn);
     listeners.push([type, fn]);
   };
+  on("keeway-sent", (e) => current.onSent?.((e as CustomEvent).detail));
+  on("keeway-failed", (e) => current.onFailed?.((e as CustomEvent).detail));
+  on("keeway-close", () => current.onClose?.());
   on("keeway-success", (e) => current.onSuccess?.((e as CustomEvent).detail));
   on("keeway-payment-failed", (e) => current.onPaymentFailed?.((e as CustomEvent).detail));
   on("keeway-cancel", (e) => current.onCancel?.((e as CustomEvent).detail));

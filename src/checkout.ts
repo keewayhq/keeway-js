@@ -1,6 +1,6 @@
 import { track } from "./analytics";
 import { checkoutOrigin, getConfig } from "./config";
-import { TEST_RESULTS, VERSION, type FailedReason, type TestResult } from "./constants";
+import { VERSION, isTestResult, type FailedReason, type FailReason, type SentAmount, type TestResult } from "./constants";
 import { KeewayError } from "./error";
 import { getCheckoutStatus } from "./session";
 
@@ -17,27 +17,48 @@ export interface PaymentFailedInfo {
   reason: FailedReason;
 }
 
+export interface SentInfo {
+  sessionId: string;
+  /** Only "exact" is a paid order. With "less" and "more" the order is cancelled and all of the money goes back. */
+  amount: SentAmount;
+}
+
+export interface FailedInfo {
+  sessionId: string;
+  reason: FailReason;
+}
+
 export interface CheckoutCallbacks {
-  /** The customer paid. Confirm with your server (retrieve the session or wait for the webhook) before you ship. */
-  onSuccess?: (result: CheckoutResult) => void;
   /**
-   * The wrong amount came, or it came late. It never counts as paid and all of it goes back by itself.
-   * The checkout stays open, so the customer can pay again.
+   * The customer sent money: exactly the order, less or more. Only "exact" is a paid order.
+   * Confirm with your server (retrieve the session or wait for the webhook) before you ship.
    */
-  onPaymentFailed?: (info: PaymentFailedInfo) => void;
-  /** The customer closed the checkout. */
-  onCancel?: (info: { sessionId: string }) => void;
-  /** The session ran out of time. Create a new one to try again. */
-  onExpired?: (info: { sessionId: string }) => void;
+  onSent?: (info: SentInfo) => void;
+  /** No money came: the customer cancelled, or time ran out. Create a new session to try again. */
+  onFailed?: (info: FailedInfo) => void;
+  /** The checkout could not load or broke. */
   onError?: (error: KeewayError) => void;
   /** The checkout page has loaded. */
   onReady?: () => void;
+  /**
+   * The pop up is gone, whatever the reason. On its own it says nothing about the money: a customer who
+   * already sent it can close the pop up, and your webhook hears the result.
+   */
+  onClose?: () => void;
+  /** @deprecated Use `onSent` with amount "exact". */
+  onSuccess?: (result: CheckoutResult) => void;
+  /** @deprecated Use `onSent` with amount "less" or "more". */
+  onPaymentFailed?: (info: PaymentFailedInfo) => void;
+  /** @deprecated Use `onFailed` with reason "cancelled". */
+  onCancel?: (info: { sessionId: string }) => void;
+  /** @deprecated Use `onFailed` with reason "expired". */
+  onExpired?: (info: { sessionId: string }) => void;
 }
 
 export interface OpenCheckoutOptions extends CheckoutCallbacks {
   /** "popup" (default) shows the checkout over your page. "redirect" sends the customer to pay.keeway.io. */
   mode?: "popup" | "redirect";
-  /** Test checkouts only: how it ends when you press pay. A live checkout ignores it. */
+  /** Test checkouts only: the answer picked for you at the last step. A live checkout ignores it. */
   testResult?: TestResult;
 }
 
@@ -48,13 +69,14 @@ export interface CheckoutHandle {
 /** Messages the checkout page sends with postMessage. */
 export type CheckoutMessage =
   | { keeway: 1; type: "ready"; sessionId: string }
+  | { keeway: 1; type: "result"; sessionId: string; result: SentAmount | FailReason }
   | { keeway: 1; type: "paid"; sessionId: string }
   | { keeway: 1; type: "payment_failed"; sessionId: string; reason: FailedReason }
   | { keeway: 1; type: "closed"; sessionId: string }
   | { keeway: 1; type: "expired"; sessionId: string }
   | { keeway: 1; type: "error"; sessionId: string; code?: string; message?: string };
 
-const TYPES = new Set(["ready", "paid", "payment_failed", "closed", "expired", "error"]);
+const TYPES = new Set(["ready", "result", "paid", "payment_failed", "closed", "expired", "error"]);
 
 export function parseCheckoutMessage(data: unknown, sessionId: string): CheckoutMessage | null {
   let value = data;
@@ -72,6 +94,12 @@ export function parseCheckoutMessage(data: unknown, sessionId: string): Checkout
   return m as unknown as CheckoutMessage;
 }
 
+/** Turns the result of a checkout into the callback for it. */
+export function reportResult(sessionId: string, result: string, callbacks: Pick<CheckoutCallbacks, "onSent" | "onFailed">): void {
+  if (result === "exact" || result === "less" || result === "more") callbacks.onSent?.({ sessionId, amount: result });
+  else if (result === "cancelled" || result === "expired") callbacks.onFailed?.({ sessionId, reason: result });
+}
+
 const SESSION_ID = /^[A-Za-z0-9_-]{8,128}$/;
 
 export function isSessionId(value: unknown): value is string {
@@ -85,7 +113,7 @@ export function checkoutUrl(sessionId: string, embed: "web" | "redirect", testRe
     url.searchParams.set("embed", "web");
     url.searchParams.set("origin", window.location.origin);
   }
-  if (testResult && TEST_RESULTS.includes(testResult)) url.searchParams.set("test_result", testResult);
+  if (isTestResult(testResult)) url.searchParams.set("test_result", testResult);
   url.searchParams.set("v", VERSION);
   return url.toString();
 }
@@ -144,6 +172,17 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
     document.documentElement.style.overflow = previousOverflow;
     previousFocus?.focus?.();
     if (open === handle) open = null;
+    // After the callback that says how it ended.
+    queueMicrotask(() => options.onClose?.());
+  };
+
+  let ready = false;
+  let told = false;
+  const tell = (result: SentAmount | FailReason) => {
+    if (told) return;
+    told = true;
+    track("keeway_sdk_checkout_result", { session_id: sessionId, result });
+    reportResult(sessionId, result, options);
   };
 
   const cancel = () => {
@@ -166,9 +205,14 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
     if (!msg) return;
     switch (msg.type) {
       case "ready":
+        ready = true;
         options.onReady?.();
         break;
+      case "result":
+        tell(msg.result);
+        break;
       case "paid":
+        tell("exact");
         finish();
         track("keeway_sdk_checkout_succeeded", { session_id: sessionId });
         options.onSuccess?.({ sessionId, status: "paid" });
@@ -181,6 +225,7 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
         cancel();
         break;
       case "expired":
+        tell("expired");
         finish();
         track("keeway_sdk_checkout_expired", { session_id: sessionId });
         options.onExpired?.({ sessionId });
@@ -192,7 +237,10 @@ export function openCheckout(sessionId: string, options: OpenCheckoutOptions = {
   };
 
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape") cancel();
+    if (event.key !== "Escape") return;
+    // The page asks before it cancels an order the customer may have paid.
+    if (ready) iframe.contentWindow?.postMessage({ keeway: 1, type: "close" }, origin);
+    else cancel();
   };
 
   window.addEventListener("message", onMessage);

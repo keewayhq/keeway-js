@@ -37,6 +37,7 @@ Response `201`:
   "id": "cs_live_...",
   "object": "checkout.session",
   "status": "open",
+  "result": null,
   "livemode": true,
   "amount": "285000.00",
   "currency": "NGN",
@@ -52,6 +53,8 @@ Response `201`:
 ```
 
 `expires_at` is null for payment links and invoices with no end. After payment the session also has `payment_method`, and `coin` and `network` for stablecoins. `status` is `open`, `paid`, `expired`, `cancelled` or `refunded`.
+
+`result` is how it ended for the customer: they sent money (`exact`, `less` or `more`), or it failed (`cancelled` or `expired`). It is null while the session is open. Only `exact` is a paid order. `less` and `more` make `status` `cancelled` and send all of the money back. A refund later changes `status`, never `result`.
 
 `methods` comes from PostHog flags on the server. `keeway_balance` is only in the list when `checkout_method_keeway_balance` is on for the business. `card` is not offered yet.
 
@@ -69,7 +72,7 @@ Secret key. Ends an open session.
 
 | Address                                       | Notes |
 | --------------------------------------------- | ----- |
-| `POST`, `GET /v1/checkout/sessions/{id}/refunds` | `{ amount?, reason? }`. No amount means all that is left |
+| `POST`, `GET /v1/checkout/sessions/{id}/refunds` | `{ reason? }`. Always the whole order, once, to the account or wallet that paid. `amount` is only taken when it is the order's amount |
 | `POST`, `GET /v1/payouts`, `GET /v1/payouts/{id}` | `Idempotency-Key` required. Lists take `limit`, `after`, `status` |
 | `POST`, `GET /v1/topups`, `GET /v1/topups/{id}` | `Idempotency-Key` required. NGN by bank, GHS by mobile money |
 | `GET /v1/banks?country=NG`                    | |
@@ -105,14 +108,18 @@ When embedded, the page talks to the SDK with messages shaped like:
 | `type`    | When                                      | Extra fields        |
 | --------- | ----------------------------------------- | ------------------- |
 | `ready`   | Page loaded                               |                     |
-| `paid`    | Payment confirmed                         |                     |
-| `payment_failed` | Wrong amount, or late. The page stays open | `reason` |
-| `closed`  | Customer pressed close                    |                     |
+| `result`  | It ended: `exact`, `less`, `more`, `cancelled` or `expired`. Sent once | `result` |
+| `paid`    | Close the pop up after an exact payment   |                     |
+| `payment_failed` | Wrong amount, or late. The page stays open. For SDKs before 0.4 | `reason` |
+| `closed`  | Close the pop up: the customer cancelled, or closed it |                     |
 | `expired` | Session timed out. After a late payment it is sent when the customer closes the page | |
 | `error`   | Something failed                          | `code`, `message`   |
 
 - Web: `window.parent.postMessage(msg, origin)`, using the `origin` query value. Only send to that origin.
 - React Native: `window.ReactNativeWebView.postMessage(JSON.stringify(msg))`.
+- The SDK can ask the page to close, on Escape, with `{ "keeway": 1, "type": "close" }` (web) or an Escape key press (React Native). The page asks the customer first if money may be on its way.
+- `test_result` picks the answer at the last step of a test checkout: a `result`, or `error`.
+- The support chat never loads in an embedded page.
 - The page draws its own close button and the "Secured by Keeway.io" footer.
 
 ## Webhooks
@@ -128,7 +135,7 @@ Keeway-Signature: t=1797500000,v1=<hex hmac-sha256 of "t.body">
 - `Keeway-Version` holds the version of the event shape, like `2027-01-11`.
 
 ```json
-{ "id": "evt_...", "object": "event", "type": "checkout.session.paid", "livemode": true, "created_at": "...", "data": { "id": "cs_live_...", "object": "checkout.session", "status": "paid", "livemode": true, "amount": "285000.00", "currency": "NGN", "reference": "IU-10482", "method": "bank_transfer", "paid_at": "...", "metadata": { "order_id": "IU-10482" } } }
+{ "id": "evt_...", "object": "event", "type": "checkout.session.paid", "livemode": true, "created_at": "...", "data": { "id": "cs_live_...", "object": "checkout.session", "status": "paid", "result": "exact", "livemode": true, "amount": "285000.00", "currency": "NGN", "reference": "IU-10482", "method": "bank_transfer", "paid_at": "...", "metadata": { "order_id": "IU-10482" } } }
 ```
 
 - Each delivery also carries `Keeway-Event-Id`. Retries back off from 1 minute to 12 hours, 12 attempts over about three days. Answer 2xx to stop them.

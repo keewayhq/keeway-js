@@ -1,4 +1,4 @@
-import type { Coin, CheckoutStatus, Currency, Metadata, Network, PaymentMethod, Payout, TopUp } from "./types";
+import type { Coin, CheckoutResultCode, CheckoutStatus, Currency, Metadata, Network, PaymentMethod, Payout, TopUp } from "./types";
 import type { Amount } from "./money";
 
 /** What each checkout event carries. */
@@ -6,6 +6,8 @@ export interface CheckoutEventData {
   id: string;
   object: "checkout.session";
   status: CheckoutStatus;
+  /** exact, less or more (sent), cancelled or expired (failed). Null while it is open. */
+  result?: CheckoutResultCode | null;
   livemode: boolean;
   amount: Amount;
   currency: Currency;
@@ -20,7 +22,7 @@ export interface CheckoutEventData {
   paid_at?: string;
 }
 
-/** The wrong amount came, or it came late. All of it goes back by itself. Never ship on this. */
+/** The customer sent less or more, or too late. The order is cancelled and all of it goes back by itself. Never ship on this. */
 export interface PaymentFailedData extends CheckoutEventData {
   reason: "underpaid" | "overpaid" | "late" | "wrong_coin" | "already_paid";
   amount_received: Amount;
@@ -32,7 +34,7 @@ export interface PaymentFailedData extends CheckoutEventData {
 
 export interface RefundedData extends CheckoutEventData {
   refund_id: string;
-  /** In the currency of the order. */
+  /** All of the order, in its currency. */
   refund_amount: Amount;
   refund_currency: Currency;
   /** All refunds of this order so far. */

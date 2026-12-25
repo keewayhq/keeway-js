@@ -9,6 +9,7 @@ export type SdkEvent =
   | "keeway_sdk_button_rendered"
   | "keeway_sdk_button_clicked"
   | "keeway_sdk_checkout_opened"
+  | "keeway_sdk_checkout_result"
   | "keeway_sdk_checkout_succeeded"
   | "keeway_sdk_checkout_cancelled"
   | "keeway_sdk_checkout_expired"

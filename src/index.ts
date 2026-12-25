@@ -5,8 +5,10 @@ export {
   type CheckoutCallbacks,
   type CheckoutHandle,
   type CheckoutResult,
+  type FailedInfo,
   type OpenCheckoutOptions,
   type PaymentFailedInfo,
+  type SentInfo,
 } from "./checkout";
 export { getCheckoutStatus, type CheckoutStatusResult } from "./session";
 export { configure, type KeewayConfig } from "./config";
@@ -24,6 +26,8 @@ export {
   type PaymentMethod,
   type TestResult,
   type FailedReason,
+  type FailReason,
+  type SentAmount,
 } from "./constants";
 export { defineKeewayButton, KeewayButtonElement, type KeewayButtonEventMap } from "./element";
 export type { ButtonStyleOptions } from "./options";

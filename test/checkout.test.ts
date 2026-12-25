@@ -95,6 +95,58 @@ describe("openCheckout", () => {
     expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
+  it("says what the customer sent, once, before the pop up closes", async () => {
+    const calls: string[] = [];
+    openCheckout(SID, { onSent: (i) => calls.push(`sent ${i.amount}`), onSuccess: () => calls.push("success"), onClose: () => calls.push("close") });
+    post({ keeway: 1, type: "result", sessionId: SID, result: "exact" });
+    expect(document.querySelector("[data-keeway-checkout]")).not.toBeNull();
+    post({ keeway: 1, type: "paid", sessionId: SID });
+    await Promise.resolve();
+    expect(calls).toEqual(["sent exact", "success", "close"]);
+  });
+
+  it.each(["less", "more"] as const)("stays open after %s, so the customer can read it", (result) => {
+    const onSent = vi.fn();
+    const onFailed = vi.fn();
+    openCheckout(SID, { onSent, onFailed });
+    post({ keeway: 1, type: "result", sessionId: SID, result });
+    expect(onSent).toHaveBeenCalledWith({ sessionId: SID, amount: result });
+    expect(document.querySelector("[data-keeway-checkout]")).not.toBeNull();
+    post({ keeway: 1, type: "closed", sessionId: SID });
+    expect(document.querySelector("[data-keeway-checkout]")).toBeNull();
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(onFailed).not.toHaveBeenCalled();
+  });
+
+  it.each([["cancelled", "closed"], ["expired", "expired"]])("fails when it is %s", (reason, type) => {
+    const onFailed = vi.fn();
+    openCheckout(SID, { onFailed });
+    post({ keeway: 1, type: "result", sessionId: SID, result: reason });
+    post({ keeway: 1, type, sessionId: SID });
+    expect(onFailed).toHaveBeenCalledTimes(1);
+    expect(onFailed).toHaveBeenCalledWith({ sessionId: SID, reason });
+  });
+
+  it("closing without a result is not a failure", async () => {
+    const onFailed = vi.fn();
+    const onClose = vi.fn();
+    openCheckout(SID, { onFailed, onClose });
+    post({ keeway: 1, type: "closed", sessionId: SID });
+    await Promise.resolve();
+    expect(onFailed).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the page to close on Escape once it has loaded", () => {
+    const onCancel = vi.fn();
+    openCheckout(SID, { onCancel });
+    post({ keeway: 1, type: "ready", sessionId: SID });
+    const ask = vi.spyOn(frame().contentWindow!, "postMessage").mockImplementation(() => {});
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(ask).toHaveBeenCalledWith({ keeway: 1, type: "close" }, "https://pay.keeway.io");
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
   it("passes the test result to the page, and only a known one", () => {
     openCheckout(SID, { testResult: "late" });
     expect(new URL(frame().src).searchParams.get("test_result")).toBe("late");

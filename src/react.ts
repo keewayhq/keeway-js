@@ -36,6 +36,9 @@ export function KeewayButton(props: KeewayButtonProps): ReactElement {
   useEffect(() => {
     const drawn = button(host.current!, {
       ...look,
+      onSent: (info) => latest.current.onSent?.(info),
+      onFailed: (info) => latest.current.onFailed?.(info),
+      onClose: () => latest.current.onClose?.(),
       onSuccess: (result) => latest.current.onSuccess?.(result),
       onPaymentFailed: (info) => latest.current.onPaymentFailed?.(info),
       onCancel: (info) => latest.current.onCancel?.(info),

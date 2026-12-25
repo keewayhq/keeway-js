@@ -19,7 +19,19 @@ No build step? Use the script tag from `widget.keeway.io` instead (see below).
 
 The browser never sees your secret key and never decides if a payment went through.
 
-A payment must match the order to the cent. Too little, too much or too late fails, and all of the money goes back by itself. The customer can pay again while the checkout is open.
+A payment must match the order to the cent. If the customer sends less or more, the order is cancelled and all of the money goes back by itself, to where it came from. To try again, create a new session.
+
+## How a checkout ends
+
+| Callback   | Gets                                     | What it means |
+| ---------- | ---------------------------------------- | ------------- |
+| `onSent`   | `{ sessionId, amount: "exact" }`         | The order is paid. Confirm on your server, then ship |
+| `onSent`   | `{ sessionId, amount: "less" }`          | They sent less. The order is cancelled and all of it goes back |
+| `onSent`   | `{ sessionId, amount: "more" }`          | They sent more. The order is cancelled and all of it goes back |
+| `onFailed` | `{ sessionId, reason: "cancelled" }`     | The customer pressed Cancel |
+| `onFailed` | `{ sessionId, reason: "expired" }`       | Time ran out |
+
+**Only `exact` is a paid order.** Refunds come later, on your server and in the dashboard.
 
 ## Install
 
@@ -64,11 +76,11 @@ import "@keeway/js/element"; // registers <keeway-button>
 import { KeewayButton } from "@keeway/js/react";
 
 export function PayButton({ sessionId }: { sessionId: string }) {
-  return <KeewayButton session={sessionId} theme="black" onSuccess={() => confirmOnServer(sessionId)} />;
+  return <KeewayButton session={sessionId} theme="black" onSent={({ amount }) => amount === "exact" && confirmOnServer(sessionId)} />;
 }
 ```
 
-It takes the options and callbacks from this page, also `createSession`, and works on server-rendered pages like Next.js. Don't write the `<keeway-button>` tag yourself on those pages: React skips functions and events on tags that came from the server, so the button can stay disabled and you can miss the success event.
+It takes the options and callbacks from this page, also `createSession`, and works on server-rendered pages like Next.js. Don't write the `<keeway-button>` tag yourself on those pages: React skips functions and events on tags that came from the server, so the button can stay disabled and you can miss the events.
 
 ### Create the session on click
 
@@ -82,10 +94,8 @@ button("#pay-with-keeway", {
   theme: "outline",
   shape: "pill",
   createSession: () => fetch("/api/keeway/session", { method: "POST" }).then((r) => r.json()).then((r) => r.id),
-  onSuccess: ({ sessionId }) => confirmOnServer(sessionId),
-  onPaymentFailed: ({ reason }) => showRetry(reason),
-  onCancel: () => {},
-  onExpired: () => {},
+  onSent: ({ sessionId, amount }) => (amount === "exact" ? confirmOnServer(sessionId) : showNotPaid(amount)),
+  onFailed: ({ reason }) => showNotPaid(reason),
   onError: (err) => console.error(err.code, err.message),
 });
 ```
@@ -114,15 +124,16 @@ The same names work in `@keeway/js`, `@keeway/react-native` and the script tag.
 
 | Event                   | `detail`                        |
 | ----------------------- | ------------------------------- |
-| `keeway-success`        | `{ sessionId, status: "paid" }` |
-| `keeway-payment-failed` | `{ sessionId, reason }`         |
-| `keeway-cancel`         | `{ sessionId }`                 |
-| `keeway-expired`        | `{ sessionId }`                 |
+| `keeway-sent`           | `{ sessionId, amount }`         |
+| `keeway-failed`         | `{ sessionId, reason }`         |
+| `keeway-close`          | none, the pop up is gone        |
 | `keeway-error`          | `{ code, message }`             |
 
-`reason` is `underpaid`, `overpaid`, `late`, `wrong_coin` or `already_paid`. The checkout stays open after a failed payment, so the customer can read what happened and pay again.
+After `less` or `more` the pop up stays open, so the customer can read what happened. `keeway-close` tells you when it is gone. A customer who already sent the money can close the pop up before it arrives: then you get only `keeway-close`, and your webhook hears the result.
 
-`keeway-success` means the checkout page saw the payment. Always confirm on your server before you ship.
+`keeway-sent` means the checkout page saw the payment. Always confirm on your server before you ship.
+
+`onSuccess`, `onPaymentFailed`, `onCancel` and `onExpired`, and their events, still work from older versions. Use the ones above in new code.
 
 ## Open the checkout yourself
 
@@ -130,9 +141,8 @@ The same names work in `@keeway/js`, `@keeway/react-native` and the script tag.
 import { openCheckout } from "@keeway/js";
 
 openCheckout(sessionId, {
-  onSuccess: ({ sessionId }) => {},
-  onPaymentFailed: ({ reason }) => {},
-  onCancel: () => {},
+  onSent: ({ amount }) => {}, // "exact", "less" or "more"
+  onFailed: ({ reason }) => {}, // "cancelled" or "expired"
 });
 ```
 
@@ -174,9 +184,9 @@ Pass the raw body, exactly as received. While you roll a webhook secret, pass bo
 | Event                             | When                                      |
 | --------------------------------- | ----------------------------------------- |
 | `checkout.session.paid`           | The order is paid                         |
-| `checkout.session.payment_failed` | The wrong amount came, or it came late    |
+| `checkout.session.payment_failed` | The customer sent less or more, or too late |
 | `checkout.session.expired`        | Time ran out                              |
-| `checkout.session.cancelled`      | The customer left                         |
+| `checkout.session.cancelled`      | The customer cancelled, or sent the wrong amount |
 | `checkout.session.refunded`       | Your refund arrived                       |
 | `payout.processing`               | A pay out has started                     |
 | `payout.paid`                     | The money arrived                         |
@@ -187,11 +197,10 @@ Only ship on `checkout.session.paid`.
 
 ## Refunds
 
-Refunds are free. Leave out the amount to send back all that is left.
+Refunds are free. A refund is always the whole order, once. It goes to where the money came from: the bank account or the wallet that paid.
 
 ```ts
 await keeway.checkout.refunds.create(session.id, {
-  amount: "50000.00",
   reason: "out_of_stock",
 }, { idempotencyKey: "refund-IU-10482" });
 ```
@@ -258,8 +267,10 @@ For sites with no build step:
 <keeway-button session="cs_live_..."></keeway-button>
 
 <script>
-  document.querySelector("keeway-button").addEventListener("keeway-success", (e) => {
-    // confirm on your server
+  document.querySelector("keeway-button").addEventListener("keeway-sent", (e) => {
+    if (e.detail.amount === "exact") {
+      // confirm on your server
+    }
   });
 </script>
 ```
@@ -270,29 +281,29 @@ It also sets `window.Keeway` with `button`, `openCheckout`, `getCheckoutStatus` 
 
 Use a `sk_test_` key. Test sessions start with `cs_test_`. Nothing in test mode touches a bank or a wallet.
 
-A test checkout asks how it should end. Pick the answer for it with `testResult`:
+A test checkout goes through the same steps as a real one. At the last step it asks how the payment should end. `testResult` picks the answer for you:
 
 ```ts
-openCheckout(sessionId, { testResult: "underpaid", onPaymentFailed: ({ reason }) => {} });
+openCheckout(sessionId, { testResult: "less", onSent: ({ amount }) => {} });
 ```
 
 ```html
-<keeway-button session="cs_test_..." test-result="late"></keeway-button>
+<keeway-button session="cs_test_..." test-result="expired"></keeway-button>
 ```
 
-`testResult` is `paid`, `underpaid`, `overpaid`, `expired`, `late`, `cancelled`, `refunded` or `error`. A live checkout ignores it.
+`testResult` is `exact`, `less`, `more`, `cancelled`, `expired` or `error` (a checkout that can't load). A live checkout ignores it.
 
 In your server tests, finish things from code. Your webhook gets the same events as in live mode.
 
 ```ts
-await keeway.test.checkout.finish(session.id, { result: "paid" });
+await keeway.test.checkout.finish(session.id, { result: "exact" });
 await keeway.test.payouts.finish(payout.id, { result: "failed", reason: "bank_offline" });
 await keeway.test.topups.finish(topUp.id, { result: "completed" });
 ```
 
 | What     | How it can end                                                                  |
 | -------- | ------------------------------------------------------------------------------- |
-| Checkout | `paid`, `underpaid`, `overpaid`, `late`, `expired`, `cancelled`, `refunded`     |
+| Checkout | `exact`, `less`, `more`, `cancelled`, `expired`                                 |
 | Pay out  | `paid`, `failed` (`bank_offline`, `account_closed`, `declined`), `processing`, `needs_approval` |
 | Top up   | `completed`, `expired`                                                          |
 
@@ -308,7 +319,7 @@ configure({ checkoutUrl: "https://pay.staging.keeway.io", apiUrl: "https://api.s
 
 ## Analytics
 
-The button sends anonymous usage events (rendered, clicked, opened, paid, payment failed, cancelled). They hold no personal data: no names, emails or amounts. Turn them off with `configure({ analytics: false })`.
+The button sends anonymous usage events (rendered, clicked, opened, and how it ended). They hold no personal data: no names, emails or amounts. Turn them off with `configure({ analytics: false })`.
 
 ---
 

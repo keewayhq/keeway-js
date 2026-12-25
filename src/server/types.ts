@@ -1,8 +1,8 @@
-import type { PaymentMethod, TestResult } from "../constants";
+import type { FailReason, PaymentMethod, SentAmount, TestResult } from "../constants";
 import type { Amount } from "./money";
 import type { WebhookEventType } from "./webhooks";
 
-export type { PaymentMethod, TestResult } from "../constants";
+export type { FailReason, PaymentMethod, SentAmount, TestResult } from "../constants";
 
 export type Currency = "NGN" | "USD";
 export type Coin = "USDC" | "USDT";
@@ -51,10 +51,18 @@ export interface CreateSessionParams {
 
 export type CheckoutStatus = "open" | "paid" | "expired" | "cancelled" | "refunded";
 
+/**
+ * How a checkout ended for the customer. They sent money ("exact", "less" or "more"), or it failed
+ * ("cancelled" or "expired"). Only "exact" is a paid order. A refund later does not change it.
+ */
+export type CheckoutResultCode = SentAmount | FailReason;
+
 export interface CheckoutSession {
   id: string;
   object: "checkout.session";
   status: CheckoutStatus;
+  /** Null while it is open. */
+  result: CheckoutResultCode | null;
   livemode: boolean;
   amount: Amount;
   currency: Currency;
@@ -79,12 +87,12 @@ export interface CheckoutSession {
 }
 
 export interface CreateRefundParams {
-  /** In the currency of the order. Leave it out to send back all that is left. */
+  /** @deprecated A refund is always the whole order. Leave it out: any other amount is refused. */
   amount?: AmountInput;
   reason?: string;
 }
 
-export type RefundStatus = "needs_address" | "too_small" | "pending" | "sent" | "cancelled" | (string & {});
+export type RefundStatus = "needs_approval" | "pending" | "sent" | "cancelled" | (string & {});
 
 export interface Refund {
   id: string;
@@ -93,7 +101,6 @@ export interface Refund {
   livemode: boolean;
   /** "order" is one you asked for. "failed_payment" goes back by itself after a wrong amount. */
   kind: "order" | "failed_payment";
-  /** "needs_address": we asked the customer for a wallet address. */
   status: RefundStatus;
   amount: Amount;
   currency: string;
@@ -102,6 +109,7 @@ export interface Refund {
   send_currency: string;
   network: Network | null;
   network_name?: string;
+  /** The wallet that paid, where a stablecoin refund goes. */
   address?: string;
   tx_hash: string | null;
   reason: string | null;
@@ -296,7 +304,7 @@ export interface FinishCheckoutParams {
   result: Exclude<TestResult, "error">;
   /** Default: the first one the checkout offers. */
   method?: "bank_transfer" | "stablecoin";
-  /** What came in, with "underpaid" or "overpaid". */
+  /** What came in, with "less" or "more". */
   amount?: AmountInput;
 }
 

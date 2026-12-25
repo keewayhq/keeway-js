@@ -59,9 +59,21 @@ export function taglineFor(methods: readonly string[]): string {
   return line[0]!.toUpperCase() + line.slice(1);
 }
 
-/** How a test checkout can end. */
-export const TEST_RESULTS = ["paid", "underpaid", "overpaid", "expired", "late", "cancelled", "refunded", "error"] as const;
-export type TestResult = (typeof TEST_RESULTS)[number];
+/** What the customer sent, against the order. Only "exact" is a paid order. Less and more go back in full. */
+export type SentAmount = "exact" | "less" | "more";
+
+/** Why a checkout failed: the customer cancelled, or time ran out. */
+export type FailReason = "cancelled" | "expired";
+
+/** How a test checkout can end. "error" is a checkout that can't load. */
+export const TEST_RESULTS = ["exact", "less", "more", "cancelled", "expired", "error"] as const;
+/** Names from before 0.4. The checkout still takes them. */
+export const OLD_TEST_RESULTS = ["paid", "underpaid", "overpaid", "late", "refunded"] as const;
+export type TestResult = (typeof TEST_RESULTS)[number] | (typeof OLD_TEST_RESULTS)[number];
+
+export function isTestResult(value: unknown): value is TestResult {
+  return ([...TEST_RESULTS, ...OLD_TEST_RESULTS] as unknown[]).includes(value);
+}
 
 /** Why a payment did not count. All of the money goes back to the customer. */
 export type FailedReason = "underpaid" | "overpaid" | "late" | "wrong_coin" | "already_paid";
