@@ -149,6 +149,8 @@ export function openCheckout(clientSecret: string, options: OpenCheckoutOptions 
     done = true;
     window.removeEventListener("message", onMessage);
     document.removeEventListener("keydown", onKey);
+    view?.removeEventListener("resize", onKeyboard);
+    view?.removeEventListener("scroll", onKeyboard);
     overlay.remove();
     document.documentElement.style.overflow = previousOverflow;
     previousFocus?.focus?.();
@@ -206,8 +208,17 @@ export function openCheckout(clientSecret: string, options: OpenCheckoutOptions 
     else finish();
   };
 
+  // On phones the pop up is a sheet at the bottom, so it stands on the keyboard.
+  const view = window.visualViewport;
+  const onKeyboard = () => {
+    const covered = view!.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - view!.height - view!.offsetTop));
+    overlay.style.setProperty("--keyboard", `${covered}px`);
+  };
+
   window.addEventListener("message", onMessage);
   document.addEventListener("keydown", onKey);
+  view?.addEventListener("resize", onKeyboard);
+  view?.addEventListener("scroll", onKeyboard);
 
   const handle: CheckoutHandle = { close: finish };
   open = handle;
@@ -246,6 +257,12 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 @media (prefers-color-scheme: dark) { .frame, .close { background: #171717; } .close { color: #fff; } }
 @media (prefers-reduced-motion: reduce) { .frame { transition: none; } }
 @media (max-width: 480px) {
-  .frame { width: 100vw; max-width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
+  .backdrop { align-items: flex-end; bottom: var(--keyboard, 0px); }
+  .frame {
+    width: 100vw; max-width: 100vw; max-height: calc(100% - 40px);
+    border-radius: 24px 24px 0 0; animation: rise 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+  }
 }
+@keyframes rise { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .frame { animation: none; } }
 `;

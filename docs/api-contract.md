@@ -112,7 +112,7 @@ When embedded, the page talks to the SDK with messages shaped like:
 | `type`    | When                                      | Extra fields        |
 | --------- | ----------------------------------------- | ------------------- |
 | `ready`   | Page loaded                               |                     |
-| `size`    | The page changed height. The web pop up follows it, up to the window. `embed=web` only | `height`, in px |
+| `size`    | The page changed height. The web pop up and the sheet in the app follow it, up to the window | `height`, in px |
 | `result`  | It ended: `exact`, `less`, `more`, `cancelled` or `expired`. Sent once | `result` |
 | `closed`  | Close the pop up. On its own it says nothing about the money |                     |
 | `error`   | Something failed                          | `code`, `message`   |
