@@ -121,7 +121,7 @@ When embedded, the page talks to the SDK with messages shaped like:
 - React Native: `window.ReactNativeWebView.postMessage(JSON.stringify(msg))`.
 - The SDK can ask the page to close, on Escape, with `{ "keeway": 1, "type": "close" }` (web) or an Escape key press (React Native). The page asks the customer first if money may be on its way.
 - `test_result` picks the answer at the last step of a test checkout: a `result`, or `error`.
-- The support chat never loads in an embedded page.
+- The page has no support chat. A shop's own support email shows when it has one.
 - The page draws its own close button and the "Secured by Keeway.io" footer.
 
 ## Webhooks
